@@ -112,7 +112,7 @@ static void set_defaults(config_t *cfg)
     safe_copy(cfg->music_art_dir, CONFIG_DEFAULT_MUSIC_ART_DIR, sizeof(cfg->music_art_dir));
     cfg->music_volume_max     = CONFIG_DEFAULT_VOLUME_MAX;
     cfg->music_volume_default = CONFIG_DEFAULT_VOLUME_DEFAULT;
-    cfg->default_app          = CONFIG_APP_CHAT;
+    cfg->default_app          = CONFIG_DEFAULT_APP;
     safe_copy(cfg->photos_dir,    CONFIG_DEFAULT_PHOTOS_DIR,    sizeof(cfg->photos_dir));
     cfg->sleep_photo_viewer_mins = CONFIG_DEFAULT_PHOTO_VIEWER_MINS;
 }
@@ -251,9 +251,9 @@ int config_parse(const char *path, config_t *cfg)
                 } else if (strcmp(value, "home") == 0) {
                     cfg->default_app = CONFIG_APP_HOME;
                 } else {
-                    fprintf(stderr, "config_parse: line %d: unknown default_app '%s', using chat\n",
-                            line_num, value);
-                    cfg->default_app = CONFIG_APP_CHAT;
+                    fprintf(stderr, "config_parse: line %d: unknown default_app '%s', using %s\n",
+                            line_num, value, config_app_name(CONFIG_DEFAULT_APP));
+                    cfg->default_app = CONFIG_DEFAULT_APP;
                 }
             }
             /* Unknown keys in the global section are silently ignored */

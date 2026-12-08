@@ -67,6 +67,11 @@ typedef enum {
     CONFIG_APP_HOME,
 } config_app_t;
 
+/* The landing screen when default_app is absent (or not one of the three):
+ * the app picker (Music, Chat, Photos), so the child chooses instead of always landing in
+ * a text chat. An explicit "default_app = chat" still boots into chat. */
+#define CONFIG_DEFAULT_APP      CONFIG_APP_HOME
+
 typedef struct {
     char name[CONFIG_MAX_NAME_LEN];
     char room_id[CONFIG_MAX_STR_LEN];
@@ -111,7 +116,8 @@ typedef struct {
  *     "70 ; note", empty) keeps the default. Numbers clamp to 0..100.
  *   - music_volume_default is clamped to <= music_volume_max after the whole
  *     file is read (key order doesn't matter).
- *   - default_app other than "chat" / "music" -> chat.
+ *   - default_app other than "chat" / "music" / "home" -> CONFIG_DEFAULT_APP
+ *     (home), the same as leaving the key out.
  *   - An empty music_dir / music_db / music_art_dir / photos_dir keeps the
  *     default.
  *   - sleep_photo_viewer_mins must be a whole number like the volumes;

@@ -106,7 +106,7 @@ static void test_defaults(void)
     EXPECT_STR(cfg.music_art_dir, "/var/lib/chatbox/art",        "default music_art_dir");
     EXPECT_INT(cfg.music_volume_max,     70, "default music_volume_max");
     EXPECT_INT(cfg.music_volume_default, 40, "default music_volume_default");
-    EXPECT_INT(cfg.default_app, CONFIG_APP_CHAT, "default default_app");
+    EXPECT_INT(cfg.default_app, CONFIG_APP_HOME, "default default_app is home");
     EXPECT(g_stderr_buf[0] == '\0', "defaults: no warnings");
 }
 
@@ -224,15 +224,15 @@ static void test_default_app_unknown(void)
         int rc = parse_str(body, &cfg);
         snprintf(msg, sizeof(msg), "default_app '%s': parse ok", bad[i]);
         EXPECT_INT(rc, 0, msg);
-        snprintf(msg, sizeof(msg), "default_app '%s' -> chat", bad[i]);
-        EXPECT_INT(cfg.default_app, CONFIG_APP_CHAT, msg);
+        snprintf(msg, sizeof(msg), "default_app '%s' -> home (the default)", bad[i]);
+        EXPECT_INT(cfg.default_app, CONFIG_APP_HOME, msg);
         snprintf(msg, sizeof(msg), "default_app '%s' warns", bad[i]);
         EXPECT(warned("unknown default_app"), msg);
     }
 
-    /* An unknown value after a valid one still falls back to chat */
+    /* An unknown value after a valid one still falls back to the default */
     parse_str(HDR "default_app = music\ndefault_app = games\n", &cfg);
-    EXPECT_INT(cfg.default_app, CONFIG_APP_CHAT, "music then unknown -> chat");
+    EXPECT_INT(cfg.default_app, CONFIG_APP_HOME, "music then unknown -> home");
 }
 
 /* Documented parser quirks (spec §10): these assert current behaviour. */
@@ -258,7 +258,7 @@ static void test_quirks(void)
         "music_volume_max = 10\n"
         "default_app = music\n", &cfg), 0, "after [contacts]: parse ok");
     EXPECT_INT(cfg.music_volume_max, 70, "after [contacts]: max stays default");
-    EXPECT_INT(cfg.default_app, CONFIG_APP_CHAT, "after [contacts]: default_app stays chat");
+    EXPECT_INT(cfg.default_app, CONFIG_APP_HOME, "after [contacts]: default_app stays the default (home)");
     EXPECT_INT(cfg.contact_count, 3, "after [contacts]: music keys counted as contacts");
     EXPECT_STR(cfg.contacts[1].name,    "music_volume_max", "after [contacts]: contact name = key");
     EXPECT_STR(cfg.contacts[1].room_id, "10",               "after [contacts]: room_id = value");
@@ -278,7 +278,7 @@ static void test_quirks(void)
     /* Full-line comments, including indented ones, are ignored */
     parse_str(HDR "# music_volume_max = 10\n   # default_app = music\n", &cfg);
     EXPECT_INT(cfg.music_volume_max, 70, "commented-out key ignored");
-    EXPECT_INT(cfg.default_app, CONFIG_APP_CHAT, "indented comment ignored");
+    EXPECT_INT(cfg.default_app, CONFIG_APP_HOME, "indented comment ignored (default home)");
 }
 
 static void test_existing_keys(void)
