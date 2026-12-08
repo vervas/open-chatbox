@@ -6,10 +6,10 @@
  */
 
 #include "emoji_font.h"
+#include "emoji_lookup.h"
 #include "font_chat.h"
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 /* Maximum path length for emoji file paths */
 #define EMOJI_PATH_MAX 256
@@ -32,14 +32,11 @@ static const void *emoji_path_cb(const lv_font_t *font, uint32_t unicode,
     (void)unicode_next;
     (void)user_data;
 
-    /* Only handle codepoints in emoji ranges */
-    if (unicode < 0x2600) return NULL;
-
-    /* Build the raw filesystem path first to check existence */
+    /* Range check (ordinary text never gets a file lookup, emoji_lookup.c
+     * explains the U+203C boundary), then the file must exist */
     static char raw_path[EMOJI_PATH_MAX];
-    snprintf(raw_path, sizeof(raw_path), "%s/%04x.png", g_emoji_dir, unicode);
-
-    if (access(raw_path, F_OK) != 0) return NULL;
+    if (!emoji_file_path(g_emoji_dir, unicode, raw_path, sizeof(raw_path)))
+        return NULL;
 
     /* Build the LVGL FS path with drive letter prefix */
     static char lv_path[EMOJI_PATH_MAX];
