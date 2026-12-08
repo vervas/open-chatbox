@@ -65,8 +65,9 @@ typedef enum {
     KEY_CTX_NOW_PLAYING,
     KEY_CTX_NO_MUSIC,          /* "No music yet" */
     KEY_CTX_SWITCHER,
-    KEY_CTX_CHAT,
+    KEY_CTX_CHAT,              /* chat with its emoji panel open */
     KEY_CTX_PHOTOS,            /* grid, viewer, delete confirm */
+    KEY_CTX_CHAT_TYPING,       /* chat, emoji panel closed: PgUp/PgDn = language */
     KEY_CTX_COUNT
 } key_ctx_t;
 

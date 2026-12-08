@@ -28,7 +28,9 @@
  *      The switcher and music run every LV_EVENT_KEY they get — including
  *      LVGL's own held-key repeats, which the hook never sees — through
  *      shell_filter_key(). Chat takes keys straight from LVGL, so for chat
- *      the hook records each press edge (never one-shot there, §8.1).
+ *      the hook filters each press edge in app_t.key_ctx's context (§8.1:
+ *      only PgUp/PgDn while typing, the language keys, are one-shot) and
+ *      hides a dropped press from LVGL.
  *      shell_filter_key() also drops a one-shot key that LVGL re-sends
  *      while it is still physically held (see the note there: LVGL 9.2's
  *      first repeat can come later than the 450 ms window).
@@ -603,7 +605,14 @@ static void shell_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
                 if (key_filter_accept(&g_kf, key, now, true))
                     route_esc();
             } else if (pass_through()) {
-                key_filter_record(&g_kf, key, now);
+                /* An app that takes LVGL's keys (chat): filter the press
+                 * edge in the app's context; a dropped one (a held one-shot
+                 * key, §8.1) never reaches LVGL. */
+                const app_t *app = g_apps[g_visible].app;
+                bool one_shot = app->key_ctx &&
+                                key_filter_is_one_shot(key, app->key_ctx());
+                if (!key_filter_accept(&g_kf, key, now, one_shot))
+                    s->swallow = true;
             }
         }
 

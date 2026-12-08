@@ -27,6 +27,7 @@
 #include "ui_music.h"
 #include "ui_hints.h"
 #include "ui_theme.h"
+#include "key_filter.h"
 
 typedef struct app {
     const char   *id;                       /* "chat", "music" */
@@ -47,6 +48,12 @@ typedef struct app {
     /* Key hints for what this app shows now (CHATBOX_KEY_HINTS): a static
      * list, its length in *n. */
     const ui_hint_t *(*hints)(int *n);
+    /* Only for an app that takes keys straight from LVGL (registered with
+     * filters_own_keys = false): the §8.1 context its key presses are in
+     * now. The shell's read hook filters each press edge with it and hides
+     * a dropped one from LVGL. NULL: nothing is one-shot (Esc aside, which
+     * the shell always filters). */
+    key_ctx_t   (*key_ctx)(void);
 } app_t;
 
 /* The two v1 apps (D11), and Photos (docs/photos.md). */
@@ -122,7 +129,6 @@ typedef struct {
 void app_chat_test_tile(app_chat_tile_state_t *out);
 bool app_chat_test_no_contacts(void);   /* "No contacts yet" is showing */
 
-#include "key_filter.h"
 /* ---- Music test hooks (app_music.c) --------------------------------------- */
 lv_obj_t *app_music_get_root(void);
 lv_obj_t *app_music_get_sink(void);

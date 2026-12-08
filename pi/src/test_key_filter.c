@@ -35,6 +35,7 @@ static const char *ctx_name(key_ctx_t c)
     case KEY_CTX_SWITCHER:      return "switcher";
     case KEY_CTX_CHAT:          return "chat";
     case KEY_CTX_PHOTOS:        return "photos";
+    case KEY_CTX_CHAT_TYPING:   return "chat_typing";
     default:                    return "?";
     }
 }
@@ -63,6 +64,7 @@ static void test_one_shot_table(void)
         [KEY_CTX_SWITCHER]      = {0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
         [KEY_CTX_CHAT]          = {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
         [KEY_CTX_PHOTOS]        = {0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+        [KEY_CTX_CHAT_TYPING]   = {0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0},
     };
 
     for (int c = 0; c < KEY_CTX_COUNT; c++) {

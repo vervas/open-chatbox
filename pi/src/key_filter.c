@@ -93,6 +93,10 @@ bool key_filter_is_one_shot(uint32_t key, key_ctx_t ctx)
                key == KF_KEY_RIGHT || key == KF_KEY_ESC;
     case KEY_CTX_CHAT:
         return key == KF_KEY_ESC;
+    case KEY_CTX_CHAT_TYPING:
+        /* PgUp/PgDn switch the typing language: a held one must not flick
+         * through the list (SDL's OS repeats; the Pi never repeats them). */
+        return key == KF_KEY_ESC || key == KF_KEY_PGUP || key == KF_KEY_PGDN;
     case KEY_CTX_PHOTOS:
         /* ←/→ step one card or one photo (a held arrow would decode photo
          * after photo in the viewer); ↑/↓ repeat to scroll the grid like
