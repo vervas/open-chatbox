@@ -143,7 +143,7 @@ Everything runs as the system user `chatbox`. There is no second user and no cro
 - **Every app keeps running in the background.** The app's timers (`async_tick_cb`, the mpv poll, the generation poll) are registered by the shell and not tied to visibility. Chat keeps syncing while music is on screen, and music keeps playing while chat is on screen.
 - Because playback lives in **mpv**, audio carries on through UI hiccups. The player talks to it over the JSON IPC socket, which is non-blocking, and polls from an `lv_timer`. This fits the single-thread rule.
 - Why not two processes? Only one process can own `/dev/fb0` and the keyboard, and a compositor is overkill here.
-- The boot app is `default_app` from the config (§10). `home` boots chat with the switcher open over it.
+- The boot app is `default_app` from the config (§10); `home` is the default and boots chat with the switcher open over it, so the child picks Music or Chat. `chat` and `music` boot straight into that app.
 - Chat boots into the first contact's conversation; after that, coming back to chat finds the contact that was open. With no contacts in the config, chat shows "No contacts yet" (like music's "No music yet").
 
 ### App contract (`app.h`)
@@ -399,20 +399,20 @@ Flat keys, the parser unchanged:
 # Music (all optional; defaults shown). Put these ABOVE [contacts].
 # music_volume_max: parent-set cap in percent (0-100)
 # music_volume_default: volume at boot, clamped to music_volume_max
-# default_app: shown at boot: chat, music or home (the switcher, over chat)
+# default_app: shown at boot: home (the switcher, over chat; the default), chat or music
 # ---------------------------------------------------------------------------
 music_dir = /srv/music
 music_db = /var/lib/chatbox/library.db
 music_art_dir = /var/lib/chatbox/art
 music_volume_max = 70
 music_volume_default = 40
-default_app = chat
+default_app = home
 ```
 
 Why this shape:
 - `config.c` treats only lines that **start** with `#` as comments. There is no inline-comment support: `music_volume_max = 70 ; percent` would store the value `70 ; percent`. So comments go on their own lines.
 - `config.c` ignores every section header except `[contacts]`: keys under `[music]` or `[shell]` would just be global keys, so sections would only mislead. And every line after `[contacts]` is read as a contact, so the music keys must come **before** `[contacts]`.
-- Validation: both volumes clamp to 0..100, and `music_volume_default` is clamped to `≤ music_volume_max`. An unknown `default_app` falls back to `chat` with a stderr warning. Missing keys take the defaults above.
+- Validation: both volumes clamp to 0..100, and `music_volume_default` is clamped to `≤ music_volume_max`. An unknown `default_app` falls back to the default, `home`, with a stderr warning. Missing keys take the defaults above.
 - The indexer reads the same file for `music_dir`, `music_db` and `music_art_dir` (§3). `config_parse` currently fails without `homeserver_url`/`access_token`; the real file always has them, and the indexer's flags cover tests.
 
 ## 11. Mockup A (demo only)

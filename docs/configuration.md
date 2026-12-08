@@ -19,7 +19,7 @@ music_db = /var/lib/chatbox/library.db
 music_art_dir = /var/lib/chatbox/art
 music_volume_max = 70
 music_volume_default = 40
-default_app = chat
+default_app = home
 
 # Photos (optional)
 photos_dir = /srv/photos
@@ -55,7 +55,7 @@ All global keys must come **before** `[contacts]` (see [Parser rules](#parser-ru
 | `music_art_dir` | `/var/lib/chatbox/art` | Album art thumbnails written by the indexer. |
 | `music_volume_max` | `70` | The volume cap, in percent (0–100). The child can't go above it. |
 | `music_volume_default` | `40` | Volume at boot, in percent; clamped to `music_volume_max`. |
-| `default_app` | `chat` | What's on screen at boot: `chat`, `music`, or `home` (the app switcher, open over chat). Anything else means `chat`. |
+| `default_app` | `home` | What's on screen at boot: `home` (the app switcher, open over chat), `chat` or `music`. Anything else means `home`. |
 | `photos_dir` | `/srv/photos` | Photos sent in the chats are saved here; the Photos app shows (and can delete) what's in it. Must be writable by the kiosk user ([photos.md](photos.md)). |
 | `sleep_photo_viewer_mins` | `20` | While a photo is open full screen, the lock overlay waits this many idle minutes instead of `sleep_lock_secs`. `0` = no difference; clamped to 0–1440. |
 
