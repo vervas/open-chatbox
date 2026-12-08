@@ -27,7 +27,7 @@ Build directories: `make build` uses `pi/build-native`, containers use `pi/build
 
 ### The LVGL patch
 
-`pi/CMakeLists.txt` applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) to the LVGL submodule at configure time. It maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers. The hook has two traps:
+`pi/CMakeLists.txt` applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) to the LVGL submodule at configure time. It maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06`, Ctrl → `0x07` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers. The hook has two traps:
 
 1. If the submodule already has a stale earlier version applied, `git apply --check` fails, CMake logs "LVGL patches already applied or not needed", and the build quietly keeps the stale patch. Symptom: keys from the patch do nothing, everything else works.
 2. The patch isn't a configure dependency, so `cmake --build` after a pull doesn't re-apply it.

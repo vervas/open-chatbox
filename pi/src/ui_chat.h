@@ -138,10 +138,9 @@ void ui_chat_set_avatar(const void *src);
 /**
  * Set the active panel's typing languages (the contact's list, lang.h) and
  * which of them is active: turns on that language's ` + vowel accent combo
- * in its textarea. With 2+ languages the input bar shows the language
- * sticker (flag, "FR" / "ΕΛ" / "EN", a dot per language) and PgUp / PgDn in
- * the text box step through the list, wrapping round (the emoji panel, when
- * open, keeps PgUp / PgDn for its pages). Stored per panel, so it survives
+ * in its textarea. With 2+ languages a tile at the foot of the contacts'
+ * shelf shows the language (flag, "FR" / "ΕΛ" / "EN", a dot per language)
+ * and Ctrl steps to the next, wrapping round. Stored per panel, so it survives
  * detach/attach. The keyboard layout is main.c's job (the listener below).
  * NULL / an empty list: no language.
  */
@@ -150,7 +149,7 @@ void ui_chat_set_languages(const lang_list_t *langs, int idx);
 /* One language (LANG_NONE: none), as ui_chat_set_languages. */
 void ui_chat_set_language(chat_lang_t lang);
 
-/* Called when PgUp / PgDn switched the active panel's language: its index
+/* Called when Ctrl switched the active panel's language: its index
  * in the list and the language. */
 void ui_chat_set_language_listener(void (*cb)(int idx, chat_lang_t lang));
 

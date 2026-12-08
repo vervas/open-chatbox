@@ -106,7 +106,7 @@ static void test_lists(void)
     EXPECT(lang_list_at(&l, 2) == LANG_NONE && lang_list_at(&l, -1) == LANG_NONE &&
            lang_list_at(NULL, 0) == LANG_NONE, "list_at out of range -> none");
 
-    /* PgDn / PgUp, wrapping */
+    /* Ctrl (+1) and back (-1), wrapping */
     EXPECT(lang_list_step(2, 0, +1) == 1, "2: next");
     EXPECT(lang_list_step(2, 1, +1) == 0, "2: next wraps");
     EXPECT(lang_list_step(2, 0, -1) == 1, "2: previous wraps");

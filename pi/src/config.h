@@ -23,8 +23,8 @@
  *
  * contact.N.lang (optional): a comma list of gr | fr | en (or none) — the
  * typing languages for that contact's chat (keyboard layout + the ` accent
- * combo, see lang.h). The chat opens in the first; PgUp / PgDn in the text
- * box switch between them. An unknown name warns and is skipped. The
+ * combo, see lang.h). The chat opens in the first; Ctrl switches to the
+ * next. An unknown name warns and is skipped. The
  * legacy "Name = room_id" form can't carry one.
  *
  * Only lines that START with '#' are comments (no inline comments: the

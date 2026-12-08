@@ -298,10 +298,10 @@ static void kb_set_layout(const char *layout) { (void)layout; }
 
 /* Each contact's active typing language: an index into its
  * contact.N.lang list. All 0 at boot (the first), kept while the kiosk
- * runs, so switching contacts and back keeps what PgUp/PgDn chose. */
+ * runs, so switching contacts and back keeps what Ctrl chose. */
 static int g_lang_idx[CONFIG_MAX_CONTACTS];
 
-/* PgUp/PgDn in the open chat switched its language (ui_chat.c): remember
+/* Ctrl in the open chat switched its language (ui_chat.c): remember
  * it and load its keyboard layout, under the driver's lock as show_chat. */
 static void on_language(int idx, chat_lang_t lang)
 {
@@ -865,7 +865,7 @@ static void show_chat(int contact_idx)
 
     /* Typing language: the one last chosen for this contact (its first
      * after boot), accent combo on the panel, layout on the keyboard
-     * (lang.h). PgUp/PgDn switch it from there: on_language. */
+     * (lang.h). Ctrl switches it from there: on_language. */
     const lang_list_t *langs = &g_cfg.contacts[contact_idx].langs;
     ui_chat_set_languages(langs, g_lang_idx[contact_idx]);
     kb_set_layout(lang_xkb_layout(lang_list_at(langs, g_lang_idx[contact_idx])));

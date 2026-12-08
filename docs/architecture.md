@@ -67,7 +67,7 @@ Chat hands every `m.image` to `photo_inbox.c`, which downloads it through the di
 
 ## Keyboard input
 
-- The Pi uses libinput + xkbcommon. Our patch to LVGL ([development.md](development.md#the-lvgl-patch)) maps Win/Menu → `0x04` (emoji panel / Now Playing), PgUp/PgDn → `0x05`/`0x06` (emoji page or typing language / volume) and adds Esc.
+- The Pi uses libinput + xkbcommon. Our patch to LVGL ([development.md](development.md#the-lvgl-patch)) maps Win/Menu → `0x04` (emoji panel / Now Playing), PgUp/PgDn → `0x05`/`0x06` (emoji page / volume), Ctrl → `0x07` (typing language) and adds Esc.
 - SDL builds get OS key repeats as fake press/release pairs; `main.c` watches real SDL key events so the one-shot filter still sees real releases.
 - Only ↑ ↓ ← → and Backspace can be held on the Pi; everything else releases at once.
 - Delete reaches LVGL as `LV_KEY_DEL` on both drivers without a patch (SDL maps it; libinput's xkb fallback gives the keysym's character, 0x7F). Photos uses it.

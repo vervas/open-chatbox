@@ -2,8 +2,8 @@
  * lang.h — per-contact typing language (keyboard layout + accent combo)
  *
  * A contact can carry a list of languages (contact.N.lang = fr,en; one
- * name works too). The chat opens in the first; PgUp / PgDn in the text box
- * step through the list (ui_chat.c). The active language loads its XKB
+ * name works too). The chat opens in the first; Ctrl steps to the next,
+ * wrapping round (ui_chat.c). The active language loads its XKB
  * layout on the Pi keyboard (Greek letters for gr; fr and en keep the
  * default US QWERTY) and turns on its accent combo in the chat textarea:
  * type ` then a vowel and the pair becomes the accented letter (Greek:
@@ -71,7 +71,7 @@ int lang_list_parse(const char *value, lang_list_t *out, char *bad, size_t bad_l
  * out of range). */
 chat_lang_t lang_list_at(const lang_list_t *list, int idx);
 
-/* PgUp / PgDn: the index `delta` steps from `idx` in a list of `n`,
+/* Ctrl: the index `delta` steps from `idx` in a list of `n`,
  * wrapping round. 0 when n <= 0. */
 int lang_list_step(int n, int idx, int delta);
 

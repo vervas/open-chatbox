@@ -1328,8 +1328,8 @@ static void lang_chip_deleted_cb(lv_event_t *e)
 /* The flag, ΕΛ under it, then a dot per language, the active one filled:
  * a sunk tile at the foot of the contacts' shelf (it belongs to the open
  * chat, like the shelf's selection), the dots as the emoji panel's page
- * dots (the same "which of these" sign). Not focusable: PgUp/PgDn work
- * from the text box. Floating, so the rows' layout and scroll leave it be. */
+ * dots (the same "which of these" sign). Not focusable: Ctrl works from
+ * the text box. Floating, so the rows' layout and scroll leave it be. */
 static bool lang_chip_ensure(void)
 {
     if (g_lang_chip) return true;
