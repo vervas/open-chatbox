@@ -355,7 +355,7 @@ The firmware chat keeps today's behaviour (the existing `test_keyboard` suite pi
 |---|---|---|
 | Esc | Emoji panel open → close it (chat consumes Esc). Otherwise → open the switcher. | one-shot |
 | Win/Menu (`0x04`) | Toggle the emoji panel (only while the text box, the send button or the panel has focus). Never typed into the text box. | as today |
-| PgUp / PgDn | Previous/next emoji page while the panel is open; otherwise nothing. Never volume (D5). Never typed into the text box. | as today |
+| PgUp / PgDn | Previous/next emoji page while the panel is open; otherwise scroll the messages up/down ¾ of the view (stops at either end). Never volume (D5). Never typed into the text box. | as today |
 | Ctrl (`0x07`) | The next typing language of the contact's `contact.N.lang` list, wrapping round ([pi.md](pi.md#typing-language)); one language or none: nothing. Never typed into the text box. | one-shot |
 | Space, letters, digits, Backspace | Type in the text box. | Backspace repeats; on the Pi other keys don't (driver release) |
 | Enter | Text box: send. Sidebar row: open that contact. Emoji panel: insert the emoji. | as today |

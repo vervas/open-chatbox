@@ -77,4 +77,4 @@ Avatars are PNGs named after `contact.N.avatar`. Convert a photo with `make avat
   - `send rejected by server (HTTP …), dropping` → the server refused it permanently (check the room / token);
   - `send outbox full` or `pending tracker full` → more than 32 queued sends.
 - **HTTP 401.** The `access_token` is wrong or was revoked ([homeserver.md](homeserver.md#troubleshooting)).
-- **Keys from the LVGL patch do nothing** (Win, PgUp/PgDn, Esc) while the rest works: the binary has a stale LVGL patch. Deploys build from a clean `build/` on the Pi, so this mostly bites local builds ([development.md](development.md#the-lvgl-patch)).
+- **Keys from the LVGL patch do nothing** (Win, PgUp/PgDn, Ctrl, Esc) while the rest works: the binary has a stale LVGL patch. Deploys build from a clean `build/` on the Pi, so this mostly bites local builds ([development.md](development.md#the-lvgl-patch)).

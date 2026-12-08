@@ -11,3 +11,5 @@ The keys chatbox uses beyond letters and digits: Esc, Tab, Enter, the arrows, Ba
 **Delete** deletes the selected photo in the Photos app; it asks first (Enter = yes, Esc = no). It reaches the kiosk as LVGL's `LV_KEY_DEL` on both keyboard drivers without the LVGL patch: SDL maps it, and libinput's xkb gives the Delete keysym's character, 0x7F.
 
 **Ctrl** (either one) switches to the next typing language in a chat whose contact has more than one (`contact.N.lang = fr,gr`, [configuration.md](configuration.md#typing-language)), wrapping round. A tile at the foot of the contacts column shows the flag and `FR` / `ΕΛ` / `EN`.
+
+**PgUp / PgDn** scroll the chat's messages, three quarters of a screen at a time; with the emoji panel open they turn its pages instead. In Music they are the volume.

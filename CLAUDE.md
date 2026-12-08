@@ -100,8 +100,8 @@ Defined in `pi/src/ui_chat.c` lines 37-39:
 | Code | Source key | Action |
 |---|---|---|
 | `0x04` | Menu / Win / Super_L / Super_R | chat: toggle emoji panel. Music: toggle Now Playing ⇄ the album grid (one-shot; nothing loaded → bounce). Switcher, "No music yet": ignored |
-| `0x05` | PageUp | chat: previous emoji page (only when the panel is open). Music: volume +5 % (overlay) |
-| `0x06` | PageDown | chat: next emoji page (only when the panel is open). Music: volume −5 % (overlay) |
+| `0x05` | PageUp | chat: previous emoji page when the panel is open, otherwise scroll the messages up ¾ of the view. Music: volume +5 % (overlay) |
+| `0x06` | PageDown | chat: next emoji page when the panel is open, otherwise scroll the messages down. Music: volume −5 % (overlay) |
 | `0x07` | Ctrl_L / Ctrl_R | chat: the next typing language, wrapping round, one-shot (contacts with 2+ in `contact.N.lang`). Elsewhere: ignored |
 | `LV_KEY_ESC` | Esc | chat: close the emoji panel if open; music: Now Playing → the album page → the grid; photos: close the delete confirm, else the viewer → the grid; otherwise the shell opens the app switcher (Esc there closes it) |
 | `LV_KEY_DEL` (127) | Delete | photos: delete the selected / open photo, after the confirm sticker (Enter = yes, Esc = no; one-shot). Chat: the textarea's forward delete. Not in the LVGL patch: SDL maps `SDLK_DELETE`, libinput's xkb fallback yields 0x7F |

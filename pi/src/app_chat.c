@@ -422,6 +422,7 @@ static const ui_hint_t k_hints_nocontacts[] = {
 static const ui_hint_t k_hints_chat[] = {
     { { "Enter" }, "send", false },
     { { "Win" }, "emoji", false },
+    { { "PgUp", "PgDn" }, "scroll", false },
     { { "Tab" }, "next contact", false },
     { { "Esc" }, "home", true },
 };
@@ -429,6 +430,7 @@ static const ui_hint_t k_hints_chat_langs[] = {
     { { "Enter" }, "send", false },
     { { "Win" }, "emoji", false },
     { { "Ctrl" }, "language", false },
+    { { "PgUp", "PgDn" }, "scroll", false },
     { { "Tab" }, "next contact", false },
     { { "Esc" }, "home", true },
 };
