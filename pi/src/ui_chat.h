@@ -136,18 +136,35 @@ bool ui_chat_emoji_open(void);
 void ui_chat_set_avatar(const void *src);
 
 /**
- * Set the active panel's typing language: turns on that language's
- * ` + vowel accent combo in its textarea (LANG_NONE turns it off). Stored
- * per panel, so it survives detach/attach. The keyboard layout is main.c's
- * job.
+ * Set the active panel's typing languages (the contact's list, lang.h) and
+ * which of them is active: turns on that language's ` + vowel accent combo
+ * in its textarea. With 2+ languages the input bar shows the language
+ * sticker (flag, "FR" / "ΕΛ" / "EN", a dot per language) and PgUp / PgDn in
+ * the text box step through the list, wrapping round (the emoji panel, when
+ * open, keeps PgUp / PgDn for its pages). Stored per panel, so it survives
+ * detach/attach. The keyboard layout is main.c's job (the listener below).
+ * NULL / an empty list: no language.
  */
+void ui_chat_set_languages(const lang_list_t *langs, int idx);
+
+/* One language (LANG_NONE: none), as ui_chat_set_languages. */
 void ui_chat_set_language(chat_lang_t lang);
+
+/* Called when PgUp / PgDn switched the active panel's language: its index
+ * in the list and the language. */
+void ui_chat_set_language_listener(void (*cb)(int idx, chat_lang_t lang));
+
+/* The active panel's number of languages, and the active one. */
+int         ui_chat_language_count(void);
+chat_lang_t ui_chat_language(void);
 
 #ifdef CHATBOX_TESTING
 #include <stddef.h>
 lv_obj_t   *ui_chat_get_textarea(void);
 lv_obj_t   *ui_chat_get_send_btn(void);
 lv_obj_t   *ui_chat_get_emoji_panel(void);
+lv_obj_t   *ui_chat_get_lang_chip(void);     /* the language sticker */
+const char *ui_chat_get_lang_label(void);
 lv_obj_t   *ui_chat_get_msg_cont(void);
 lv_obj_t   *ui_chat_get_new_divider(void);
 size_t      ui_chat_get_emoji_page_idx(void);

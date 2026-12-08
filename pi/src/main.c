@@ -296,6 +296,21 @@ static void kb_hotplug_cb(lv_timer_t *timer)
 static void kb_set_layout(const char *layout) { (void)layout; }
 #endif
 
+/* Each contact's active typing language: an index into its
+ * contact.N.lang list. All 0 at boot (the first), kept while the kiosk
+ * runs, so switching contacts and back keeps what PgUp/PgDn chose. */
+static int g_lang_idx[CONFIG_MAX_CONTACTS];
+
+/* PgUp/PgDn in the open chat switched its language (ui_chat.c): remember
+ * it and load its keyboard layout, under the driver's lock as show_chat. */
+static void on_language(int idx, chat_lang_t lang)
+{
+    if (g_current_contact >= 0 && g_current_contact < CONFIG_MAX_CONTACTS)
+        g_lang_idx[g_current_contact] = idx;
+    kb_set_layout(lang_xkb_layout(lang));
+    fprintf(stderr, "chat: language %s\n", lang_name(lang));
+}
+
 /* -------------------------------------------------------------------------
  * Message fetching & display
  * ---------------------------------------------------------------------- */
@@ -846,12 +861,14 @@ static void show_chat(int contact_idx)
     entry->last_used = ++g_panel_lru_counter;
     g_active_panel   = entry->panel;
     ui_chat_set_send_callback(on_send);
+    ui_chat_set_language_listener(on_language);
 
-    /* Typing language: accent combo on the panel, layout on the keyboard
-     * (lang.h) */
-    chat_lang_t lang = g_cfg.contacts[contact_idx].lang;
-    ui_chat_set_language(lang);
-    kb_set_layout(lang_xkb_layout(lang));
+    /* Typing language: the one last chosen for this contact (its first
+     * after boot), accent combo on the panel, layout on the keyboard
+     * (lang.h). PgUp/PgDn switch it from there: on_language. */
+    const lang_list_t *langs = &g_cfg.contacts[contact_idx].langs;
+    ui_chat_set_languages(langs, g_lang_idx[contact_idx]);
+    kb_set_layout(lang_xkb_layout(lang_list_at(langs, g_lang_idx[contact_idx])));
 
     /* Show the history only on first open of this room. Cached panels
      * keep their bubbles in the widget tree, so re-display would duplicate.
@@ -939,9 +956,11 @@ static uint32_t sdl_tracked_key(SDL_Keycode k)
     case SDLK_BACKSPACE: return LV_KEY_BACKSPACE;
     case SDLK_RETURN:
     case SDLK_KP_ENTER: return LV_KEY_ENTER;
-    case SDLK_PAGEUP:   return 0x05;   /* patched: emoji page up */
-    case SDLK_PAGEDOWN: return 0x06;   /* patched: emoji page down */
+    case SDLK_PAGEUP:   return 0x05;   /* patched: PageUp */
+    case SDLK_PAGEDOWN: return 0x06;   /* patched: PageDown */
     case SDLK_DELETE:   return LV_KEY_DEL;   /* Photos: delete (one-shot) */
+    case SDLK_LCTRL:
+    case SDLK_RCTRL:    return 0x07;   /* patched: next typing language */
     default:            return 0;
     }
 }

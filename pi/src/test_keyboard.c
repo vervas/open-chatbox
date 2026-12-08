@@ -44,6 +44,7 @@
 #define LV_KEY_MENU    0x04
 #define LV_KEY_PG_UP   0x05
 #define LV_KEY_PG_DOWN 0x06
+#define LV_KEY_LANG    0x07
 
 /* Test counters (shared with test_music_fixture.c when it is linked) */
 #ifdef CHATBOX_HAVE_SQLITE
@@ -281,6 +282,17 @@ static void noop_send(const char *text, void *send_ctx)
 
 static void show_chat(int contact_idx);
 
+/* Each contact's active language, as main.c keeps it (g_lang_idx) */
+static int g_test_lang_idx[CONFIG_MAX_CONTACTS];
+static int g_lang_events = 0;      /* listener calls */
+
+static void test_on_language(int idx, chat_lang_t lang)
+{
+    (void)lang;
+    if (g_current_contact >= 0) g_test_lang_idx[g_current_contact] = idx;
+    g_lang_events++;
+}
+
 static void on_contact_selected(int contact_idx)
 {
     show_chat(contact_idx);
@@ -327,6 +339,10 @@ static void show_chat(int contact_idx)
                    g_cfg.contacts[contact_idx].room_id);
     ui_chat_set_avatar(ui_sidebar_avatar_src(contact_idx));
     ui_chat_set_send_callback(noop_send);
+    /* As main.c's show_chat: the language last chosen for this contact */
+    ui_chat_set_languages(&g_cfg.contacts[contact_idx].langs,
+                          g_test_lang_idx[contact_idx]);
+    ui_chat_set_language_listener(test_on_language);
 }
 
 /* Assign test indev to the current default group */
@@ -5183,6 +5199,184 @@ static void test_group35_xmas(void)
 }
 #endif
 
+/* -------------------------------------------------------------------------
+ * Group 36: switching a contact's typing languages with Ctrl
+ * (contact.N.lang = fr,en). Keys go through the indev and the shell's read
+ * hook, so the one-shot rule (KEY_CTX_CHAT) applies as on the Pi.
+ * ---------------------------------------------------------------------- */
+
+static bool hints_have(const char *what)
+{
+    int n = 0;
+    const ui_hint_t *h = app_chat.hints(&n);
+    for (int i = 0; i < n; i++)
+        if (h[i].label && strcmp(h[i].label, what) == 0) return true;
+    return false;
+}
+
+static void test_group36_language_switch(void)
+{
+    fprintf(stderr, "\n=== Group 36: Ctrl switches the typing language ===\n");
+
+    if (!emoji_font_get_36()) emoji_font_init("pi/src/assets/emoji");
+    if (!emoji_font_get_36()) emoji_font_init("/app/pi/src/assets/emoji");
+
+    /* Mom: fr,en. Dad: gr only. */
+    contact_t saved0 = g_cfg.contacts[0], saved1 = g_cfg.contacts[1];
+    lang_list_parse("fr,en", &g_cfg.contacts[0].langs, NULL, 0);
+    lang_list_parse("gr", &g_cfg.contacts[1].langs, NULL, 0);
+    memset(g_test_lang_idx, 0, sizeof(g_test_lang_idx));
+    g_lang_events = 0;
+
+    avatars_setup();
+    shell_setup("chat");
+    open_contact0();
+    pump_async();
+    lv_obj_t *ta = ui_chat_get_textarea();
+    lv_obj_t *chip = ui_chat_get_lang_chip();
+    assert_focused(ta, "T36.1a: text box focused (insert mode)");
+    assert_true(ui_chat_language() == LANG_FRENCH, "T36.1b: opens in the first language (fr)");
+    assert_visible(chip, "T36.1c: 2 languages: the sticker shows");
+    assert_str_eq(ui_chat_get_lang_label(), "FR", "T36.1d: sticker says FR");
+    assert_true(hints_have("language"), "T36.1e: key hints name Ctrl language");
+    snapshot("chat_lang_switch_fr");
+
+    /* Typed text survives the switch: no control character is typed */
+    type_utf8("caf`e");
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_ENGLISH, "T36.2a: Ctrl -> next (en)");
+    assert_str_eq(ui_chat_get_lang_label(), "EN", "T36.2b: sticker says EN");
+    assert_true(g_lang_events == 1 && g_test_lang_idx[0] == 1,
+                "T36.2c: listener told: index 1 (main.c swaps the layout)");
+    assert_textarea_is("café", "T36.2d: Ctrl typed nothing into the box");
+    type_utf8(" `e");
+    assert_textarea_is("café `e", "T36.2e: English: no accent combo");
+    snapshot("chat_lang_switch_en");
+
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_FRENCH, "T36.3a: Ctrl on the last wraps to the first");
+    lv_textarea_set_text(ta, "");
+    type_utf8("`e");
+    assert_textarea_is("é", "T36.3b: French combo back on");
+    lv_textarea_set_text(ta, "");
+
+    /* PgUp/PgDn no longer switch it */
+    int before = g_lang_events;
+    tap(LV_KEY_PG_DOWN);
+    tap(LV_KEY_PG_UP);
+    assert_true(g_lang_events == before && ui_chat_language() == LANG_FRENCH,
+                "T36.3c: PgUp/PgDn leave the language alone");
+    assert_textarea_empty("T36.3d: ...and type nothing");
+
+    /* One-shot (§8.1): a held Ctrl switches once; separate fast taps all act */
+    before = g_lang_events;
+    hold_sdl(LV_KEY_LANG, 1000);
+    clock_advance(500);
+    assert_true(g_lang_events == before + 1 && ui_chat_language() == LANG_ENGLISH,
+                "T36.4a: SDL-held Ctrl switches once");
+    assert_textarea_empty("T36.4b: the dropped repeats typed nothing");
+    before = g_lang_events;
+    tap_gap(LV_KEY_LANG, 100);
+    tap_gap(LV_KEY_LANG, 100);
+    clock_advance(500);
+    assert_true(g_lang_events == before + 2 && ui_chat_language() == LANG_ENGLISH,
+                "T36.4c: two fast separate taps both act (en -> fr -> en)");
+    before = g_lang_events;
+    sdl_tap_gap(LV_KEY_LANG, 100);
+    sdl_tap_gap(LV_KEY_LANG, 500);
+    assert_true(g_lang_events == before + 2 && ui_chat_language() == LANG_ENGLISH,
+                "T36.4d: SDL: two fast separate taps both act");
+
+    /* Emoji panel open: PgUp/PgDn page emoji, Ctrl still switches */
+    tap(LV_KEY_MENU);
+    assert_not_null(ui_chat_get_emoji_panel(), "T36.5a: Win opens the emoji panel");
+    size_t page = ui_chat_get_emoji_page_idx();
+    before = g_lang_events;
+    tap(LV_KEY_PG_DOWN);
+    assert_size_eq(ui_chat_get_emoji_page_idx(), (page + 1) % ui_chat_get_emoji_page_count(),
+                   "T36.5b: PgDn pages the emoji");
+    tap(LV_KEY_PG_UP);
+    assert_size_eq(ui_chat_get_emoji_page_idx(), page, "T36.5c: PgUp pages back");
+    assert_true(g_lang_events == before && ui_chat_language() == LANG_ENGLISH,
+                "T36.5d: the language didn't change");
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_FRENCH, "T36.5e: panel open: Ctrl switches");
+    assert_not_null(ui_chat_get_emoji_panel(), "T36.5f: ...and the panel stays");
+    tap(LV_KEY_ESC);
+    assert_null(ui_chat_get_emoji_panel(), "T36.5g: Esc closes the panel");
+    assert_true(!shell_switcher_is_open(), "T36.5h: ...and doesn't open the switcher");
+    assert_textarea_empty("T36.5i: Win/PgUp/PgDn/Ctrl typed nothing");
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_ENGLISH, "T36.5j: panel closed: Ctrl switches");
+    tap(LV_KEY_LANG);
+
+    /* Dad has one language: no sticker, Ctrl does nothing */
+    show_chat(1);
+    pump_async();
+    assert_hidden(ui_chat_get_lang_chip(), "T36.6a: 1 language: no sticker");
+    assert_true(!hints_have("language"), "T36.6b: no language hint");
+    before = g_lang_events;
+    tap(LV_KEY_LANG);
+    assert_true(g_lang_events == before && ui_chat_language() == LANG_GREEK,
+                "T36.6c: Ctrl does nothing, still Greek");
+    assert_textarea_empty("T36.6d: ...and types nothing");
+
+    /* Back to Mom: the language chosen before is kept */
+    show_chat(0);
+    pump_async();
+    assert_true(ui_chat_language() == LANG_FRENCH, "T36.7a: back to Mom: still French (chosen)");
+    tap(LV_KEY_LANG);
+    show_chat(1);
+    pump_async();
+    show_chat(0);
+    pump_async();
+    assert_true(ui_chat_language() == LANG_ENGLISH, "T36.7b: ...and English after switching there");
+    assert_str_eq(ui_chat_get_lang_label(), "EN", "T36.7c: the sticker agrees");
+
+    /* No language at all: no sticker, nothing typed */
+    memset(&g_cfg.contacts[1].langs, 0, sizeof(g_cfg.contacts[1].langs));
+    show_chat(1);
+    pump_async();
+    assert_hidden(ui_chat_get_lang_chip(), "T36.8a: no language: no sticker");
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_NONE, "T36.8b: Ctrl does nothing");
+    assert_textarea_empty("T36.8c: ...and types nothing");
+
+    /* Three languages: three dots, Greek first, Ctrl walks them in order */
+    lang_list_parse("gr,en,fr", &g_cfg.contacts[1].langs, NULL, 0);
+    g_current_contact = -1;
+    show_chat(1);
+    pump_async();
+    assert_visible(ui_chat_get_lang_chip(), "T36.9a: 3 languages: sticker");
+    assert_str_eq(ui_chat_get_lang_label(), "ΕΛ", "T36.9b: sticker says ΕΛ");
+    snapshot("chat_lang_switch_gr3");
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_ENGLISH, "T36.9c: Ctrl -> en");
+    tap(LV_KEY_LANG);
+    assert_true(ui_chat_language() == LANG_FRENCH, "T36.9d: Ctrl -> fr");
+
+    /* Music: PgUp/PgDn are still volume, Ctrl changes nothing there */
+    tap(LV_KEY_ESC);
+    tap(LV_KEY_LEFT);
+    tap(LV_KEY_ENTER);
+    assert_true(shell_visible_app() == &app_music, "T36.10a: music open");
+    app_music_test_reset_counters();
+    before = g_lang_events;
+    tap(LV_KEY_PG_UP);
+    tap(LV_KEY_PG_DOWN);
+    tap(LV_KEY_LANG);
+    assert_true(app_music_get_accepted(LV_KEY_PG_UP) == 1 &&
+                app_music_get_accepted(LV_KEY_PG_DOWN) == 1,
+                "T36.10b: music takes PgUp/PgDn");
+    assert_true(g_lang_events == before, "T36.10c: the language didn't change");
+
+    shell_teardown();
+    avatars_teardown();
+    g_cfg.contacts[0] = saved0;
+    g_cfg.contacts[1] = saved1;
+    memset(g_test_lang_idx, 0, sizeof(g_test_lang_idx));
+}
+
 int main(int argc, char *argv[])
 {
     const char *cfg_path = (argc > 1) ? argv[1] : "test/fixtures/chatbox.conf";
@@ -5261,6 +5455,9 @@ int main(int argc, char *argv[])
 #endif
     shell_teardown();
     test_group32_typing_language();   /* through the shell: after the shell groups */
+#ifdef CHATBOX_HAVE_SQLITE
+    test_group36_language_switch();
+#endif
 #ifdef CHATBOX_HAVE_SQLITE
     test_group33_chat_snapshot();
     test_group34_photos();

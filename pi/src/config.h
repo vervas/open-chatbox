@@ -19,12 +19,13 @@
  *   contact.2.name = Dad
  *   contact.2.room_id = !roomid:localhost
  *   contact.2.avatar = dad
- *   contact.2.lang = gr
+ *   contact.2.lang = gr,en
  *
- * contact.N.lang (optional): gr | fr | none — the typing language for that
- * contact's chat (keyboard layout + the ` accent combo, see lang.h). An
- * unknown value warns and means none. The legacy "Name = room_id" form
- * can't carry one.
+ * contact.N.lang (optional): a comma list of gr | fr | en (or none) — the
+ * typing languages for that contact's chat (keyboard layout + the ` accent
+ * combo, see lang.h). The chat opens in the first; PgUp / PgDn in the text
+ * box switch between them. An unknown name warns and is skipped. The
+ * legacy "Name = room_id" form can't carry one.
  *
  * Only lines that START with '#' are comments (no inline comments: the
  * value of "x = 1 ; note" is "1 ; note"). Section headers other than
@@ -70,7 +71,7 @@ typedef struct {
     char name[CONFIG_MAX_NAME_LEN];
     char room_id[CONFIG_MAX_STR_LEN];
     char avatar[CONFIG_MAX_NAME_LEN];
-    chat_lang_t lang;       /* contact.N.lang; LANG_NONE when absent */
+    lang_list_t langs;      /* contact.N.lang; empty when absent */
 } contact_t;
 
 typedef struct {

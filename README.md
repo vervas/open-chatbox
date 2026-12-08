@@ -33,7 +33,7 @@ No mouse, no touch, no browser, no app store, no settings in the child's UI. Pic
 - **App switcher** on Esc, with live tiles for Music, Chat and Photos.
 - **Chat over Matrix**: up to 10 contacts, avatars, unread dots, optimistic sending with an outbox that retries forever, so a message typed offline is delivered later. Sync-only timelines, no end-to-end encryption.
 - **Emoji**: a paged Twemoji picker on the Win key, emoji rendered inline in messages.
-- **Typing languages** per contact: the Greek XKB layout, and `` ` `` + vowel accents (á, è, ά).
+- **Typing languages** per contact: the Greek XKB layout, and `` ` `` + vowel accents (á, è, ά); a contact can have several, and Ctrl switches between them.
 - **Music**: album grid, album page, Now Playing with a volume overlay; a parent-set volume cap; the indexer watches the music folder with inotify and reads tags and art with ffprobe/ffmpeg into SQLite.
 - **Photos**: `m.image` messages are downloaded (authenticated media), saved atomically, decoded at display size (no 12 MP decode on a Pi), shown in a grid and a viewer; the child can delete them.
 - **Display sleep**: a lock overlay after a minute idle, display off later; the waking key is swallowed.
@@ -50,6 +50,7 @@ No mouse, no touch, no browser, no app store, no settings in the child's UI. Pic
 | **Delete** | deletes the character after the cursor | | delete the photo (asks first) |
 | **Win** | open/close the emoji panel | Now Playing ⇄ the album grid | |
 | **PgUp / PgDn** | emoji page (panel open) | volume | |
+| **Ctrl** | the next typing language (a contact with 2+) | | |
 | **Space** | types a space | pause / resume | |
 
 The full key contract is in [docs/player-spec.md](docs/player-spec.md) §8 (Photos: [docs/photos.md](docs/photos.md)).

@@ -29,7 +29,8 @@
  *      LVGL's own held-key repeats, which the hook never sees — through
  *      shell_filter_key(). Chat takes keys straight from LVGL, so for chat
  *      the hook filters each press edge in app_t.key_ctx's context (§8.1:
- *      only PgUp/PgDn while typing, the language keys, are one-shot) and
+ *      only Ctrl, the typing language key, is one-shot; Esc is handled
+ *      above) and
  *      hides a dropped press from LVGL.
  *      shell_filter_key() also drops a one-shot key that LVGL re-sends
  *      while it is still physically held (see the note there: LVGL 9.2's

@@ -278,7 +278,7 @@ One-shot keys per context:
 | Now Playing | Space, Enter, ←, → (they skip tracks), Esc, Win | ↑ ↓ (volume, 5 % per step: on the Pi after 400 ms, then every 100 ms), PgUp PgDn (on SDL only, as above) |
 | No music yet | Space, Esc | PgUp PgDn |
 | Switcher | Enter, ←, →, Esc | ↑ ↓ (bounce only) |
-| Chat | Esc | everything else, as today (typing, cursor, focus moves). Chat is unchanged by D5. |
+| Chat | Esc, Ctrl (the typing language: one step per press) | everything else, as today (typing, cursor, focus moves, PgUp PgDn paging emoji). Chat is unchanged by D5. |
 
 There is no list acceleration (the old "speeds up after 0.5 s" is dropped; lists are short).
 
@@ -354,8 +354,9 @@ The firmware chat keeps today's behaviour (the existing `test_keyboard` suite pi
 | Key | Action (firmware) | Held |
 |---|---|---|
 | Esc | Emoji panel open → close it (chat consumes Esc). Otherwise → open the switcher. | one-shot |
-| Win/Menu (`0x04`) | Toggle the emoji panel (only while the text box, the send button or the panel has focus). | as today |
-| PgUp / PgDn | Previous/next emoji page while the panel is open; otherwise nothing. Never volume (D5). | as today |
+| Win/Menu (`0x04`) | Toggle the emoji panel (only while the text box, the send button or the panel has focus). Never typed into the text box. | as today |
+| PgUp / PgDn | Previous/next emoji page while the panel is open; otherwise nothing. Never volume (D5). Never typed into the text box. | as today |
+| Ctrl (`0x07`) | The next typing language of the contact's `contact.N.lang` list, wrapping round ([pi.md](pi.md#typing-language)); one language or none: nothing. Never typed into the text box. | one-shot |
 | Space, letters, digits, Backspace | Type in the text box. | Backspace repeats; on the Pi other keys don't (driver release) |
 | Enter | Text box: send. Sidebar row: open that contact. Emoji panel: insert the emoji. | as today |
 | ↑ / ↓ | Sidebar: previous/next row. Emoji panel: grid navigation. Text box: LVGL default. | repeats |

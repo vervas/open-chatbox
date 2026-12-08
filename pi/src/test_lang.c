@@ -49,12 +49,72 @@ static void test_names(void)
     EXPECT(lang_from_name("") == LANG_NONE,        "empty -> none");
     EXPECT(lang_from_name("none") == LANG_NONE,    "none");
     EXPECT(lang_from_name("klingon") == -1,        "unknown -> -1");
+    EXPECT(lang_from_name("en") == LANG_ENGLISH,   "en");
+    EXPECT(lang_from_name("English") == LANG_ENGLISH, "English");
+    EXPECT(strcmp(lang_name(LANG_ENGLISH), "en") == 0, "name en");
 
     EXPECT(strcmp(lang_name(LANG_GREEK), "gr") == 0,  "name gr");
 
     EXPECT(strcmp(lang_xkb_layout(LANG_GREEK), "gr") == 0, "greek loads gr");
     EXPECT(lang_xkb_layout(LANG_FRENCH) == NULL,  "french keeps default QWERTY");
     EXPECT(lang_xkb_layout(LANG_NONE) == NULL,    "none keeps default");
+    EXPECT(lang_xkb_layout(LANG_ENGLISH) == NULL, "english keeps default QWERTY");
+
+    /* The input bar's sticker */
+    EXPECT(strcmp(lang_label(LANG_GREEK), "ΕΛ") == 0,   "label ΕΛ (Greek capitals)");
+    EXPECT(strcmp(lang_label(LANG_FRENCH), "FR") == 0,  "label FR");
+    EXPECT(strcmp(lang_label(LANG_ENGLISH), "EN") == 0, "label EN");
+    EXPECT(strcmp(lang_label(LANG_NONE), "") == 0,      "no label for none");
+    EXPECT(strcmp(lang_flag_asset(LANG_GREEK), "1f1ec-1f1f7") == 0,   "flag GR");
+    EXPECT(strcmp(lang_flag_asset(LANG_FRENCH), "1f1eb-1f1f7") == 0,  "flag FR");
+    EXPECT(strcmp(lang_flag_asset(LANG_ENGLISH), "1f1ec-1f1e7") == 0, "flag GB");
+    EXPECT(lang_flag_asset(LANG_NONE) == NULL, "no flag for none");
+}
+
+static void test_lists(void)
+{
+    lang_list_t l;
+    char bad[16];
+
+    EXPECT(lang_list_parse("fr", &l, bad, sizeof(bad)) == 0 && l.n == 1 &&
+           l.lang[0] == LANG_FRENCH, "single value");
+    EXPECT(lang_list_parse("fr,en", &l, bad, sizeof(bad)) == 0 && l.n == 2 &&
+           l.lang[0] == LANG_FRENCH && l.lang[1] == LANG_ENGLISH, "fr,en in order");
+    EXPECT(lang_list_parse(" gr , EN,fr ", &l, bad, sizeof(bad)) == 0 && l.n == 3 &&
+           l.lang[0] == LANG_GREEK && l.lang[1] == LANG_ENGLISH &&
+           l.lang[2] == LANG_FRENCH, "spaces and case ignored");
+    EXPECT(lang_list_parse("gr,gr,en,gr", &l, bad, sizeof(bad)) == 0 && l.n == 2 &&
+           l.lang[0] == LANG_GREEK && l.lang[1] == LANG_ENGLISH, "repeats skipped");
+    EXPECT(lang_list_parse("", &l, bad, sizeof(bad)) == 0 && l.n == 0, "empty");
+    EXPECT(lang_list_parse("none", &l, bad, sizeof(bad)) == 0 && l.n == 0, "none");
+    EXPECT(lang_list_parse("none,fr", &l, bad, sizeof(bad)) == 0 && l.n == 1 &&
+           l.lang[0] == LANG_FRENCH, "none in a list skipped");
+    EXPECT(lang_list_parse(NULL, &l, bad, sizeof(bad)) == 0 && l.n == 0, "NULL");
+
+    EXPECT(lang_list_parse("fr,klingon,de,gr", &l, bad, sizeof(bad)) == 2 && l.n == 2 &&
+           l.lang[0] == LANG_FRENCH && l.lang[1] == LANG_GREEK,
+           "unknown names counted and skipped");
+    EXPECT(strcmp(bad, "klingon") == 0, "the first unknown name reported");
+    EXPECT(lang_list_parse("fr,,en", &l, NULL, 0) == 0 && l.n == 2,
+           "empty item ignored (it reads as none), NULL bad ok");
+    EXPECT(lang_list_parse("verylonglanguagenamethatdoesnotfit", &l, bad, 8) == 1 &&
+           strcmp(bad, "verylon") == 0, "long unknown name cut to the buffer");
+
+    lang_list_parse("fr,en", &l, NULL, 0);
+    EXPECT(lang_list_at(&l, 0) == LANG_FRENCH && lang_list_at(&l, 1) == LANG_ENGLISH,
+           "list_at");
+    EXPECT(lang_list_at(&l, 2) == LANG_NONE && lang_list_at(&l, -1) == LANG_NONE &&
+           lang_list_at(NULL, 0) == LANG_NONE, "list_at out of range -> none");
+
+    /* PgDn / PgUp, wrapping */
+    EXPECT(lang_list_step(2, 0, +1) == 1, "2: next");
+    EXPECT(lang_list_step(2, 1, +1) == 0, "2: next wraps");
+    EXPECT(lang_list_step(2, 0, -1) == 1, "2: previous wraps");
+    EXPECT(lang_list_step(3, 2, +1) == 0, "3: next wraps");
+    EXPECT(lang_list_step(3, 0, -1) == 2, "3: previous wraps to last");
+    EXPECT(lang_list_step(3, 1, -1) == 0, "3: previous");
+    EXPECT(lang_list_step(1, 0, +1) == 0, "1: stays");
+    EXPECT(lang_list_step(0, 0, +1) == 0 && lang_list_step(0, 0, -1) == 0, "0: 0");
 }
 
 static void test_greek(void)
@@ -118,8 +178,10 @@ static void test_ticks(void)
 
 static void test_no_combo(void)
 {
-    /* No language: nothing */
+    /* No language, or English: nothing */
     EXPECT_COMBO(LANG_NONE, "`", 1, "a", "");
+    EXPECT_COMBO(LANG_ENGLISH, "`", 1, "e", "");
+    EXPECT_COMBO(LANG_ENGLISH, "``", 2, "e", "");
     /* ` not right before the cursor */
     EXPECT_COMBO(LANG_FRENCH, "`x", 2, "e", "");
     EXPECT_COMBO(LANG_FRENCH, "x`", 1, "e", "");   /* cursor moved left of the ` */
@@ -142,6 +204,7 @@ int main(void)
 {
     printf("=== lang unit tests ===\n");
     test_names();
+    test_lists();
     test_greek();
     test_french();
     test_ticks();

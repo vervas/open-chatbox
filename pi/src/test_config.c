@@ -328,7 +328,7 @@ static void test_existing_keys(void)
     EXPECT_INT(parse_str(HDR "no equals sign\n", &cfg), -1, "syntax error still fails");
 }
 
-/* contact.N.lang: the per-contact typing language */
+/* contact.N.lang: the per-contact typing languages (a comma list) */
 static void test_contact_lang(void)
 {
     config_t cfg;
@@ -342,21 +342,54 @@ static void test_contact_lang(void)
         "contact.2.lang = gr\n"
         "contact.3.name = Grandma\n"
         "contact.3.room_id = !c:x\n", &cfg), 0, "lang: parse ok");
-    EXPECT_INT(cfg.contacts[0].lang, LANG_FRENCH, "contact 1 lang fr");
-    EXPECT_INT(cfg.contacts[1].lang, LANG_GREEK,  "contact 2 lang gr");
-    EXPECT_INT(cfg.contacts[2].lang, LANG_NONE,   "contact 3 lang unset -> none");
+    EXPECT_INT(cfg.contacts[0].langs.n, 1, "contact 1: one language");
+    EXPECT_INT(cfg.contacts[0].langs.lang[0], LANG_FRENCH, "contact 1 lang fr");
+    EXPECT_INT(cfg.contacts[1].langs.n, 1, "contact 2: one language");
+    EXPECT_INT(cfg.contacts[1].langs.lang[0], LANG_GREEK,  "contact 2 lang gr");
+    EXPECT_INT(cfg.contacts[2].langs.n, 0, "contact 3 lang unset -> none");
     EXPECT(!warned("unknown"), "valid langs don't warn");
+
+    /* Lists: config order, the first is what the chat opens with */
+    EXPECT_INT(parse_str(HDR "[contacts]\n"
+        "contact.1.name = Mom\n"
+        "contact.1.lang = fr,en\n"
+        "contact.2.name = Dad\n"
+        "contact.2.lang = gr, en ,fr\n"
+        "contact.3.name = Grandma\n"
+        "contact.3.lang = en\n"
+        "contact.4.name = Aunt\n"
+        "contact.4.lang = none\n", &cfg), 0, "lang lists: parse ok");
+    EXPECT_INT(cfg.contacts[0].langs.n, 2, "fr,en: two");
+    EXPECT_INT(cfg.contacts[0].langs.lang[0], LANG_FRENCH, "fr,en: fr first");
+    EXPECT_INT(cfg.contacts[0].langs.lang[1], LANG_ENGLISH, "fr,en: then en");
+    EXPECT_INT(cfg.contacts[1].langs.n, 3, "gr, en ,fr: three (spaces ignored)");
+    EXPECT_INT(cfg.contacts[1].langs.lang[0], LANG_GREEK, "gr first");
+    EXPECT_INT(cfg.contacts[1].langs.lang[1], LANG_ENGLISH, "en second");
+    EXPECT_INT(cfg.contacts[1].langs.lang[2], LANG_FRENCH, "fr third");
+    EXPECT_INT(cfg.contacts[2].langs.n, 1, "en alone");
+    EXPECT_INT(cfg.contacts[2].langs.lang[0], LANG_ENGLISH, "en is a language");
+    EXPECT_INT(cfg.contacts[3].langs.n, 0, "none -> no language");
+    EXPECT(!warned("unknown"), "valid lists don't warn");
 
     EXPECT_INT(parse_str(HDR "[contacts]\n"
         "contact.1.name = Mom\n"
         "contact.1.lang = klingon\n", &cfg), 0, "unknown lang: parse ok");
-    EXPECT_INT(cfg.contacts[0].lang, LANG_NONE, "unknown lang -> none");
+    EXPECT_INT(cfg.contacts[0].langs.n, 0, "unknown lang -> none");
     EXPECT(warned("unknown contact.1.lang 'klingon'"), "unknown lang warns");
+
+    /* An unknown name in a list is skipped, the rest kept */
+    EXPECT_INT(parse_str(HDR "[contacts]\n"
+        "contact.1.name = Mom\n"
+        "contact.1.lang = fr,klingon,gr\n", &cfg), 0, "list with unknown: parse ok");
+    EXPECT_INT(cfg.contacts[0].langs.n, 2, "unknown skipped");
+    EXPECT_INT(cfg.contacts[0].langs.lang[1], LANG_GREEK, "the rest kept");
+    EXPECT(warned("unknown contact.1.lang 'klingon'"), "unknown in a list warns");
 
     /* Legacy contacts have no language */
     parse_str(HDR "[contacts]\nMom = !a:x\n", &cfg);
-    EXPECT_INT(cfg.contacts[0].lang, LANG_NONE, "legacy contact lang none");
+    EXPECT_INT(cfg.contacts[0].langs.n, 0, "legacy contact lang none");
 }
+
 static void test_photos(void)
 {
     config_t cfg;

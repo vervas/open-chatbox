@@ -57,6 +57,7 @@
 #define KF_KEY_PGUP    0x05u  /* patched PageUp */
 #define KF_KEY_PGDN    0x06u  /* patched PageDown */
 #define KF_KEY_MENU    0x04u  /* patched Win/Menu/Super (emoji toggle) */
+#define KF_KEY_LANG    0x07u  /* patched Ctrl (next typing language) */
 #define KF_KEY_DEL     127u   /* LV_KEY_DEL: the Delete key (Photos) */
 
 /* Contexts of the §8.1 one-shot table. */
@@ -65,9 +66,8 @@ typedef enum {
     KEY_CTX_NOW_PLAYING,
     KEY_CTX_NO_MUSIC,          /* "No music yet" */
     KEY_CTX_SWITCHER,
-    KEY_CTX_CHAT,              /* chat with its emoji panel open */
+    KEY_CTX_CHAT,
     KEY_CTX_PHOTOS,            /* grid, viewer, delete confirm */
-    KEY_CTX_CHAT_TYPING,       /* chat, emoji panel closed: PgUp/PgDn = language */
     KEY_CTX_COUNT
 } key_ctx_t;
 

@@ -74,6 +74,11 @@ static void msg_scroll_end_cb(lv_event_t *e);
 #define LV_KEY_MENU    0x04   /* Menu / Windows key — toggle emoji panel */
 #define LV_KEY_PG_UP   0x05   /* Page Up — previous emoji page */
 #define LV_KEY_PG_DOWN 0x06   /* Page Down — next emoji page */
+#define LV_KEY_LANG    0x07   /* Ctrl — next typing language */
+
+/* The language sticker (contacts with 2+ languages): the flag PNG at its
+ * own 48 px, the label, and a dot per language under them. */
+#define LANG_DOT 12
 
 /* Emoji sheet buttons: a page is 35 emoji + the ×, 12 across × 3 rows in
  * the sheet's 340 px (wider buttons wrap to a 4th row the sheet scrolls
@@ -112,7 +117,9 @@ typedef struct {
     lv_obj_t *new_divider;
     lv_obj_t *head_avatar;   /* image in a round clip */
     lv_obj_t *head_initial;
-    chat_lang_t lang;        /* accent combo language (ui_chat_set_language) */
+    chat_lang_t lang;        /* active language: the accent combo */
+    lang_list_t langs;       /* the contact's languages (ui_chat_set_languages) */
+    int         lang_idx;    /* the active one in langs */
     char      room_id[ROOM_ID_MAX];
 } ui_chat_panel_state_t;
 
@@ -126,10 +133,19 @@ static lv_obj_t *g_emoji_header_label = NULL;
 static lv_obj_t *g_emoji_close_btn    = NULL;
 static lv_obj_t *g_new_divider        = NULL;
 
+/* The language sticker: one, at the foot of the contacts' shelf (the
+ * sidebar), showing the open chat's language. Made on first use; the
+ * pointers clear themselves when the shelf is deleted. */
+static lv_obj_t *g_lang_chip  = NULL;
+static lv_obj_t *g_lang_flag  = NULL;
+static lv_obj_t *g_lang_label = NULL;
+static lv_obj_t *g_lang_dots  = NULL;
+
 /* Persists across panel open/close so user returns to last viewed page. */
 static size_t g_emoji_page_idx = 0;
 
 static void (*g_on_send)(const char *, void *) = NULL;
+static void (*g_on_lang)(int idx, chat_lang_t lang) = NULL;
 
 static char g_room_id[ROOM_ID_MAX] = {0};
 
@@ -322,6 +338,7 @@ static void create_emoji_panel(void);
 static void destroy_emoji_panel(void);
 static void populate_emoji_panel(size_t page_idx);
 static void emoji_change_page(int delta);
+static void lang_chip_update(ui_chat_panel_state_t *st);
 
 /* -------------------------------------------------------------------------
  * Public API
@@ -425,11 +442,11 @@ void ui_chat_create(lv_obj_t *parent, const char *contact_name,
     lv_group_remove_obj(emoji_btn);  /* not in Tab cycle */
 
     char emoji_btn_src[256];
-    snprintf(emoji_btn_src, sizeof(emoji_btn_src), "A:%s/%04x.png",
-             emoji_font_get_dir(), 0x1F600);
+    /* Twemoji's own 72 px drawing: the 48 px font asset scaled 1.5x blurs */
+    snprintf(emoji_btn_src, sizeof(emoji_btn_src), "A:%s/button-1f600.png",
+             emoji_font_get_dir());
     lv_obj_t *emoji_img = lv_image_create(emoji_btn);
     lv_image_set_src(emoji_img, emoji_btn_src);
-    lv_image_set_scale(emoji_img, 384);   /* 1.5x: 48px -> 72px */
     lv_obj_center(emoji_img);
 
     /* Textarea (grows to fill available space) */
@@ -460,23 +477,38 @@ void ui_chat_create(lv_obj_t *parent, const char *contact_name,
     lv_obj_add_event_cb(g_textarea, textarea_event_cb, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(g_textarea, textarea_insert_cb, LV_EVENT_INSERT, st);
 
-    /* Send button: a blue sticker (not focusable: Enter sends) */
+    /* Send button: a round blue sticker with an up arrow (not focusable:
+     * Enter sends) */
     g_send_btn = lv_btn_create(input_bar);
-    lv_obj_set_size(g_send_btn, 160, 80);
+    lv_obj_set_size(g_send_btn, 80, 80);
     lv_obj_set_style_bg_color(g_send_btn, UI_C_CHAT, 0);
-    lv_obj_set_style_radius(g_send_btn, UI_RADIUS, 0);
+    lv_obj_set_style_radius(g_send_btn, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_all(g_send_btn, 0, 0);
     ui_sticker(g_send_btn, 4, 6);
     lv_obj_add_event_cb(g_send_btn, send_btn_cb, LV_EVENT_CLICKED, NULL);
     lv_group_remove_obj(g_send_btn);  /* not in Tab cycle — Enter on textarea sends */
 
-    lv_obj_t *send_lbl = lv_label_create(g_send_btn);
-    lv_label_set_text(send_lbl, "Send");
-    lv_obj_set_style_text_font(send_lbl, &font_title_36, 0);
-    lv_obj_set_style_text_color(send_lbl, UI_C_ON_CHAT, 0);
-    lv_obj_center(send_lbl);
+    /* The arrow: a shaft and a head, two thick round-capped lines */
+    static const lv_point_precise_t shaft[] = { {40, 60}, {40, 21} };
+    static const lv_point_precise_t head[]  = { {23, 37}, {40, 20}, {57, 37} };
+    const lv_point_precise_t *pts[] = { shaft, head };
+    const uint32_t npts[] = { 2, 3 };
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *ln = lv_line_create(g_send_btn);
+        lv_line_set_points(ln, pts[i], npts[i]);
+        lv_obj_set_style_line_width(ln, 9, 0);
+        lv_obj_set_style_line_rounded(ln, true, 0);
+        lv_obj_set_style_line_color(ln, UI_C_ON_CHAT, 0);
+        lv_obj_add_flag(ln, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_clear_flag(ln, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_pos(ln, 0, 0);
+    }
 
-    /* Register Menu/Esc key handler on textarea and send button */
-    lv_obj_add_event_cb(g_textarea, chat_key_cb, LV_EVENT_KEY, NULL);
+    /* Register Menu/Esc/PgUp/PgDn/Ctrl key handler on textarea and send button.
+     * On the textarea it runs before the widget's own key handling, so a
+     * key chat consumes (Win, Ctrl, PgUp, PgDn) is never also typed into the box
+     * as a control character. */
+    lv_obj_add_event_cb(g_textarea, chat_key_cb, LV_EVENT_KEY | LV_EVENT_PREPROCESS, NULL);
     lv_obj_add_event_cb(g_send_btn, chat_key_cb, LV_EVENT_KEY, NULL);
 
     /* Keyboard group: sidebar rows stay for Tab contact-switching.
@@ -1143,7 +1175,7 @@ static void create_emoji_panel(void)
     lv_obj_set_style_text_color(close_lbl, UI_C_INK, 0);
     lv_obj_center(close_lbl);
 
-    /* Register Menu/Esc/PgUp/PgDn key handler BEFORE gridnav so we fire first */
+    /* Register Menu/Esc/PgUp/PgDn/Ctrl key handler BEFORE gridnav so we fire first */
     lv_obj_add_event_cb(g_emoji_panel, chat_key_cb, LV_EVENT_KEY, NULL);
 
     /* Enable grid navigation on the panel — arrow keys move between children */
@@ -1278,10 +1310,134 @@ static void textarea_insert_cb(lv_event_t *e)
     lv_textarea_set_insert_replace(ta, accented);
 }
 
-void ui_chat_set_language(chat_lang_t lang)
+/* ---- Typing languages (lang.h) ------------------------------------------ */
+
+static lv_obj_t *lang_chip_obj(lv_obj_t *parent, int32_t w, int32_t h)
+{
+    lv_obj_t *o = ui_obj(parent);
+    lv_obj_set_size(o, w, h);
+    return o;
+}
+
+static void lang_chip_deleted_cb(lv_event_t *e)
+{
+    (void)e;
+    g_lang_chip = g_lang_flag = g_lang_label = g_lang_dots = NULL;
+}
+
+/* The flag, ΕΛ under it, then a dot per language, the active one filled:
+ * a sunk tile at the foot of the contacts' shelf (it belongs to the open
+ * chat, like the shelf's selection), the dots as the emoji panel's page
+ * dots (the same "which of these" sign). Not focusable: PgUp/PgDn work
+ * from the text box. Floating, so the rows' layout and scroll leave it be. */
+static bool lang_chip_ensure(void)
+{
+    if (g_lang_chip) return true;
+    lv_obj_t *shelf = ui_sidebar_get();
+    if (!shelf) return false;
+
+    lv_obj_t *chip = lang_chip_obj(shelf, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_add_flag(chip, LV_OBJ_FLAG_FLOATING);
+    lv_obj_align(chip, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(chip, UI_C_SUNK, 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(chip, UI_RADIUS, 0);
+    lv_obj_set_style_pad_ver(chip, 10, 0);
+    lv_obj_set_style_pad_row(chip, 4, 0);
+    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_flag(chip, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(chip, lang_chip_deleted_cb, LV_EVENT_DELETE, NULL);
+
+    g_lang_flag = lv_image_create(chip);
+    lv_obj_set_size(g_lang_flag, 48, 48);
+    g_lang_label = ui_label(chip, &font_title_36, UI_C_CHAT_INK);
+
+    lv_obj_t *dots = lang_chip_obj(chip, LV_SIZE_CONTENT, LANG_DOT);
+    lv_obj_set_style_pad_column(dots, 8, 0);
+    lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
+    for (int i = 0; i < LANG_LIST_MAX; i++) {
+        lv_obj_t *d = lang_chip_obj(dots, LANG_DOT, LANG_DOT);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(d, UI_C_SURFACE, 0);
+    }
+    g_lang_chip = chip;
+    g_lang_dots = dots;
+    return true;
+}
+
+/* Show the active language, or hide the sticker (fewer than 2: nothing to
+ * switch between, so nothing to say). */
+static void lang_chip_update(ui_chat_panel_state_t *st)
+{
+    if (!lang_chip_ensure()) return;
+    if (st->langs.n < 2) {
+        lv_obj_add_flag(g_lang_chip, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_clear_flag(g_lang_chip, LV_OBJ_FLAG_HIDDEN);
+
+    const char *flag = lang_flag_asset(st->lang);
+    char src[256];
+    if (flag) snprintf(src, sizeof(src), "A:%s/%s.png", emoji_font_get_dir(), flag);
+    lv_image_set_src(g_lang_flag, flag ? src : NULL);
+    lv_label_set_text(g_lang_label, lang_label(st->lang));
+    for (int i = 0; i < LANG_LIST_MAX; i++) {
+        lv_obj_t *d = lv_obj_get_child(g_lang_dots, i);
+        ui_set_hidden(d, i >= st->langs.n);
+        lv_obj_set_style_bg_color(d, i == st->lang_idx ? UI_C_CHAT : UI_C_SURFACE, 0);
+    }
+}
+
+void ui_chat_set_languages(const lang_list_t *langs, int idx)
 {
     ui_chat_panel_state_t *st = g_parent ? get_state(g_parent) : NULL;
-    if (st) st->lang = lang;
+    if (!st) return;
+    if (langs) st->langs = *langs;
+    else       memset(&st->langs, 0, sizeof(st->langs));
+    st->lang_idx = (idx >= 0 && idx < st->langs.n) ? idx : 0;
+    st->lang     = lang_list_at(&st->langs, st->lang_idx);
+    lang_chip_update(st);
+}
+
+void ui_chat_set_language(chat_lang_t lang)
+{
+    lang_list_t one = { .n = 0 };
+    if (lang != LANG_NONE) one.lang[one.n++] = lang;
+    ui_chat_set_languages(&one, 0);
+}
+
+void ui_chat_set_language_listener(void (*cb)(int idx, chat_lang_t lang))
+{
+    g_on_lang = cb;
+}
+
+int ui_chat_language_count(void)
+{
+    ui_chat_panel_state_t *st = g_parent ? get_state(g_parent) : NULL;
+    return st ? st->langs.n : 0;
+}
+
+chat_lang_t ui_chat_language(void)
+{
+    ui_chat_panel_state_t *st = g_parent ? get_state(g_parent) : NULL;
+    return st ? st->lang : LANG_NONE;
+}
+
+/* Ctrl: the next language of the contact's list, wrapping round. The sticker hops so the change is seen; the
+ * listener (main.c) swaps the keyboard layout and remembers the choice.
+ * One language or none: nothing to switch to, the key does nothing. */
+static void lang_step(int delta)
+{
+    ui_chat_panel_state_t *st = g_parent ? get_state(g_parent) : NULL;
+    if (!st || st->langs.n < 2) return;
+    st->lang_idx = lang_list_step(st->langs.n, st->lang_idx, delta);
+    st->lang     = st->langs.lang[st->lang_idx];
+    lang_chip_update(st);
+    ui_bounce(g_lang_chip, UI_BOUNCE_DOWN);   /* a hop up and back */
+    if (g_on_lang) g_on_lang(st->lang_idx, st->lang);
 }
 
 bool ui_chat_close_emoji_panel(void)
@@ -1329,11 +1485,11 @@ static void chat_key_cb(lv_event_t *e)
             destroy_emoji_panel();
             lv_event_stop_processing(e);
         }
-    } else if (key == LV_KEY_PG_UP && g_emoji_panel) {
-        emoji_change_page(-1);
+    } else if (key == LV_KEY_LANG) {
+        lang_step(+1);
         lv_event_stop_processing(e);
-    } else if (key == LV_KEY_PG_DOWN && g_emoji_panel) {
-        emoji_change_page(+1);
+    } else if (key == LV_KEY_PG_UP || key == LV_KEY_PG_DOWN) {
+        if (g_emoji_panel) emoji_change_page(key == LV_KEY_PG_UP ? -1 : +1);
         lv_event_stop_processing(e);
     }
 }
@@ -1386,6 +1542,11 @@ size_t ui_chat_test_photo_bytes(void) { return g_photo_bytes; }
 lv_obj_t *ui_chat_get_textarea(void)      { return g_textarea; }
 lv_obj_t *ui_chat_get_send_btn(void)      { return g_send_btn; }
 lv_obj_t *ui_chat_get_emoji_panel(void)   { return g_emoji_panel; }
+lv_obj_t *ui_chat_get_lang_chip(void)     { return g_lang_chip; }
+const char *ui_chat_get_lang_label(void)
+{
+    return g_lang_label ? lv_label_get_text(g_lang_label) : "";
+}
 lv_obj_t *ui_chat_get_msg_cont(void)      { return g_msg_cont; }
 lv_obj_t *ui_chat_get_new_divider(void)   { return g_new_divider; }
 size_t      ui_chat_get_emoji_page_idx(void)   { return g_emoji_page_idx; }
