@@ -45,9 +45,14 @@ echo ""
 # 1. Rsync the pi/ directory to the Pi
 # ---------------------------------------------------------------------------
 echo "[1/4] Syncing source to ${PI_USER}@${PI_HOST}:${REMOTE_DIR}..."
+# '-s .git': never send a .git (lib/lvgl's is a *file*, a submodule pointer
+# into the deploying machine's .git/modules; on the Pi its path is dead and every
+# `git apply` in lib/lvgl fails, so the LVGL keyboard patch can't be
+# checked). Sender-side only, so --delete still removes one an older deploy
+# copied; build/ stays excluded on both sides (kept, built incrementally).
 rsync -avz --delete \
     --exclude 'build/' \
-    --exclude '.git/' \
+    --filter '-s .git' \
     "${REPO_ROOT}/pi/" \
     "${PI_USER}@${PI_HOST}:${REMOTE_DIR}/"
 echo "      Sync complete."

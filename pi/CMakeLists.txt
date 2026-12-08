@@ -23,24 +23,56 @@ message(STATUS "Chatbox profiling: ${CHATBOX_PROFILE}")
 # -------------------------------------------------------------------------
 # LVGL configuration
 # -------------------------------------------------------------------------
-# Apply local patches to LVGL (Menu key + Esc fix for keyboard drivers)
+# Apply local patches to LVGL (custom key codes for the keyboard drivers).
+# The patch is applied in place, so the tree is in one of three states:
+#   - this patch applied (it reverses cleanly): nothing to do;
+#   - pristine (it applies cleanly): apply it;
+#   - an older version applied: reverse that one (kept beside the sources as
+#     .chatbox-keyboard.patch when it was applied) and apply this one.
+# Anything else stops the build: without the patch, keys silently do
+# nothing. The copy travels with the sources to the Pi (deploy rsyncs pi/),
+# so the Pi can swap versions too. A copied-over submodule .git pointer
+# would make every `git apply` fail; deploy-to-pi.sh keeps it off the Pi.
 set(LVGL_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-keyboard-drivers.patch")
+set(LVGL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl")
+set(LVGL_PATCH_APPLIED "${LVGL_DIR}/.chatbox-keyboard.patch")
 if(EXISTS "${LVGL_PATCH}")
-    execute_process(
-        COMMAND git apply --check "${LVGL_PATCH}"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl"
-        RESULT_VARIABLE PATCH_CHECK_RESULT
-        OUTPUT_QUIET ERROR_QUIET
-    )
-    if(PATCH_CHECK_RESULT EQUAL 0)
-        execute_process(
-            COMMAND git apply "${LVGL_PATCH}"
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl"
-        )
-        message(STATUS "Applied LVGL keyboard driver patches")
+    # Reconfigure when the patch changes, so `cmake --build` picks it up
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LVGL_PATCH}")
+    function(lvgl_git_apply out)
+        execute_process(COMMAND git apply ${ARGN}
+            WORKING_DIRECTORY "${LVGL_DIR}"
+            RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE log)
+        set(${out} ${rc} PARENT_SCOPE)
+        set(${out}_LOG "${log}" PARENT_SCOPE)
+    endfunction()
+
+    lvgl_git_apply(R_CHECK --check --reverse "${LVGL_PATCH}")
+    if(R_CHECK EQUAL 0)
+        message(STATUS "LVGL keyboard patch: up to date")
     else()
-        message(STATUS "LVGL patches already applied or not needed")
+        lvgl_git_apply(F_CHECK --check "${LVGL_PATCH}")
+        if(NOT F_CHECK EQUAL 0 AND EXISTS "${LVGL_PATCH_APPLIED}")
+            lvgl_git_apply(OLD_R --reverse "${LVGL_PATCH_APPLIED}")
+            if(OLD_R EQUAL 0)
+                message(STATUS "LVGL keyboard patch: reversed the older version")
+                lvgl_git_apply(F_CHECK --check "${LVGL_PATCH}")
+            endif()
+        endif()
+        if(NOT F_CHECK EQUAL 0)
+            message(FATAL_ERROR
+                "LVGL keyboard patch: lib/lvgl has another version applied and it "
+                "can't be swapped (${F_CHECK_LOG}). Reset the patched files "
+                "(git -C pi/lib/lvgl checkout -- src/drivers) and configure again.")
+        endif()
+        lvgl_git_apply(APPLY "${LVGL_PATCH}")
+        if(NOT APPLY EQUAL 0)
+            message(FATAL_ERROR "LVGL keyboard patch: git apply failed: ${APPLY_LOG}")
+        endif()
+        message(STATUS "LVGL keyboard patch: applied")
     endif()
+    # Remember what is applied, for the next version to reverse
+    configure_file("${LVGL_PATCH}" "${LVGL_PATCH_APPLIED}" COPYONLY)
 endif()
 
 # Place lv_conf.h in pi/conf/ — tell LVGL via LV_CONF_PATH

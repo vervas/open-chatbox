@@ -62,7 +62,7 @@ pi/build-native/test_key_filter  pi/build-native/test_lang  pi/build-native/test
 
 `test_keyboard`'s SQLite-only groups (music 21-30, chat 32-33 and 36's `chat_lang_*`, `chat_screen`, `chat_emoji_panel`, and Photos 34's `photos-*`, `switcher-three-apps`, `chat_photo_bubbles*`) also write PNG snapshots of the screens to `$TMPDIR/chatbox-snapshots/` (captured from the test display's flush callback) — look at them after UI changes.
 
-A clean reconfigure is `rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`. **Do this whenever you've pulled changes that touch `pi/patches/` or the lvgl submodule** — see the gotcha below.
+A clean reconfigure is `rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`; after a pull that moves the lvgl submodule itself, do one (the patch hook below handles patch changes on its own).
 
 ## Conventions
 
@@ -80,18 +80,14 @@ The synchronous `matrix_*` calls are only used by `test_api`. The app routes eve
 - **Media slot** — photo downloads (`matrix_async_get_media`) don't use the main queue: one slot with its own easy handle (`g_media_curl`) on the same `curl_multi`, so a photo that takes minutes never blocks `/sync` or sends. One download at a time; a second gets `MATRIX_ERR_QUEUE` (photo_inbox asks again 500 ms later).
 - **Cancellation** — `matrix_async_cancel(type)` fires `MATRIX_ERR_CANCELLED` callbacks and frees per-slot resources. `matrix_cleanup` finalises the in-flight slot synchronously since no further ticks will run.
 
-## LVGL patch hook gotcha
+## LVGL patch hook
 
-`pi/CMakeLists.txt` (around line 21) applies `pi/patches/lvgl-keyboard-drivers.patch` to the lvgl submodule via `git apply --check` then `git apply` at configure time. The patch remaps Win/Menu/Super → `0x04` (emoji toggle), PageUp/Down → `0x05`/`0x06`, and adds the Esc handler. Both the libinput (Pi) and SDL (desktop) keyboard drivers are touched.
+`pi/CMakeLists.txt` (the "LVGL configuration" block) applies `pi/patches/lvgl-keyboard-drivers.patch` to the lvgl submodule in place at configure time. The patch remaps Win/Menu/Super → `0x04` (emoji toggle), PageUp/Down → `0x05`/`0x06`, Ctrl → `0x07` (typing language), and adds the Esc handler. Both the libinput (Pi) and SDL (desktop) keyboard drivers are touched.
 
-Two failure modes you will hit:
-
-1. **`git apply --check` fails silently.** When the submodule already has a partial / stale earlier version of the patch applied, the check returns nonzero, the else-branch logs `"LVGL patches already applied or not needed"`, and the build proceeds with the stale patch. The binary lacks recent additions (e.g. the Win-key mapping) — symptom: keys mapped in the patch silently do nothing, app otherwise normal.
-2. **CMake doesn't reconfigure on patch change.** The patch isn't in `CMAKE_CONFIGURE_DEPENDS`, so `cmake --build` after a `git pull` won't re-run the apply.
-
-**Workflow:** clean rebuild (`rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`) after any pull that touches `pi/patches/` or after deploying from a different machine. If the firmware behaves like a stale lvgl binary, suggest the clean rebuild before chasing anything else.
-
-The hook is intentionally simple — do not "harden" it without explicit go-ahead from the repo owner. The accepted workflow is the clean rebuild.
+- **States it handles:** the current patch already applied (reverse check passes) → nothing; pristine → apply; an older version applied → reverse that one (its copy is kept as `pi/lib/lvgl/.chatbox-keyboard.patch` after every configure) and apply the new one. Anything else is a `FATAL_ERROR` naming the fix (`git -C pi/lib/lvgl checkout -- src/drivers`, configure again), never a silent build with a stale patch.
+- The patch is in `CMAKE_CONFIGURE_DEPENDS`: `cmake --build` reconfigures when it changes.
+- **Changing the patch:** edit the two driver files in `pi/lib/lvgl`, then `git -C pi/lib/lvgl diff > pi/patches/lvgl-keyboard-drivers.patch`.
+- **Deploy:** `deploy-to-pi.sh` never sends a `.git` (`--filter '-s .git'`, and `--delete` removes one an older deploy left). lib/lvgl's `.git` is a submodule pointer *file*; copied to the Pi its path is dead and every `git apply` there fails. The Pi gets this Mac's (patched) lvgl tree plus the `.chatbox-keyboard.patch` copy, so its configure sees "up to date".
 
 ## Keyboard remapping (custom keycodes)
 

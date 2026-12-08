@@ -27,16 +27,12 @@ Build directories: `make build` uses `pi/build-native`, containers use `pi/build
 
 ### The LVGL patch
 
-`pi/CMakeLists.txt` applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) to the LVGL submodule at configure time. It maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06`, Ctrl → `0x07` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers. The hook has two traps:
+`pi/CMakeLists.txt` applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) to the LVGL submodule in place at configure time. It maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06`, Ctrl → `0x07` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers.
 
-1. If the submodule already has a stale earlier version applied, `git apply --check` fails, CMake logs "LVGL patches already applied or not needed", and the build quietly keeps the stale patch. Symptom: keys from the patch do nothing, everything else works.
-2. The patch isn't a configure dependency, so `cmake --build` after a pull doesn't re-apply it.
-
-After any pull that touches `pi/patches/` or the LVGL submodule, rebuild clean:
-
-```bash
-rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build
-```
+- The current patch already applied (it reverses cleanly) → nothing to do; a pristine tree → it's applied; an older version applied → that one is reversed (its copy is kept as `pi/lib/lvgl/.chatbox-keyboard.patch`) and the new one applied. Anything else stops the configure with the fix to run (`git -C pi/lib/lvgl checkout -- src/drivers`), so a build never quietly lacks the patch.
+- The patch is a configure dependency: `cmake --build` re-runs the hook when it changes.
+- To change it, edit the driver files in `pi/lib/lvgl` and regenerate: `git -C pi/lib/lvgl diff > pi/patches/lvgl-keyboard-drivers.patch`.
+- The deploy never copies a `.git` to the Pi (lib/lvgl's is a pointer file whose path is dead there and breaks `git apply`).
 
 ### Fonts
 
