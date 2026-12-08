@@ -72,8 +72,8 @@ static void msg_scroll_end_cb(lv_event_t *e);
 
 /* Custom control codes mapped in SDL and XKB drivers (see patches/) */
 #define LV_KEY_MENU    0x04   /* Menu / Windows key — toggle emoji panel */
-#define LV_KEY_PG_UP   0x05   /* Page Up — previous emoji page */
-#define LV_KEY_PG_DOWN 0x06   /* Page Down — next emoji page */
+#define LV_KEY_PG_UP   0x05   /* Page Up — previous emoji page / scroll up */
+#define LV_KEY_PG_DOWN 0x06   /* Page Down — next emoji page / scroll down */
 #define LV_KEY_LANG    0x07   /* Ctrl — next typing language */
 
 /* The language sticker (contacts with 2+ languages): the flag PNG at its
@@ -1489,7 +1489,16 @@ static void chat_key_cb(lv_event_t *e)
         lang_step(+1);
         lv_event_stop_processing(e);
     } else if (key == LV_KEY_PG_UP || key == LV_KEY_PG_DOWN) {
-        if (g_emoji_panel) emoji_change_page(key == LV_KEY_PG_UP ? -1 : +1);
+        /* The emoji panel, when open, owns the keys: its pages. Otherwise
+         * they scroll the messages most of a screen, a line of the last
+         * screen left in view so the eye keeps its place. */
+        int dir = key == LV_KEY_PG_UP ? -1 : +1;
+        if (g_emoji_panel) {
+            emoji_change_page(dir);
+        } else if (g_msg_cont) {
+            int32_t step = lv_obj_get_content_height(g_msg_cont) * 3 / 4;
+            lv_obj_scroll_by_bounded(g_msg_cont, 0, -dir * step, LV_ANIM_ON);
+        }
         lv_event_stop_processing(e);
     }
 }

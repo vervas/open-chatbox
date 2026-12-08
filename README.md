@@ -49,7 +49,7 @@ No mouse, no touch, no browser, no app store, no settings in the child's UI. Pic
 | **Enter** | send the message | open an album; on a song: play, and open Now Playing | open the photo; on the delete question: delete |
 | **Delete** | deletes the character after the cursor | | delete the photo (asks first) |
 | **Win** | open/close the emoji panel | Now Playing ⇄ the album grid | |
-| **PgUp / PgDn** | emoji page (panel open) | volume | |
+| **PgUp / PgDn** | scroll the messages; emoji page while the panel is open | volume | |
 | **Ctrl** | the next typing language (a contact with 2+) | | |
 | **Space** | types a space | pause / resume | |
 
@@ -90,7 +90,7 @@ Dependencies and every build target (Raspberry Pi framebuffer, other Linux machi
 | Kiosk not running | `systemctl status chatbox` and `/var/log/chatbox.err` ([docs/pi.md](docs/pi.md#troubleshooting)) |
 | "No music yet", or no sound | [docs/music.md](docs/music.md#troubleshooting) |
 | A chat photo doesn't show, or isn't in Photos | [docs/photos.md](docs/photos.md#troubleshooting) |
-| Keys mapped in the LVGL patch (Win, PgUp/PgDn, Esc) do nothing | stale LVGL patch: clean rebuild ([docs/development.md](docs/development.md#the-lvgl-patch)) |
+| Keys mapped in the LVGL patch (Win, PgUp/PgDn, Ctrl, Esc) do nothing | stale LVGL patch: clean rebuild ([docs/development.md](docs/development.md#the-lvgl-patch)) |
 
 ## Docs
 

@@ -5260,13 +5260,34 @@ static void test_group36_language_switch(void)
     assert_textarea_is("é", "T36.3b: French combo back on");
     lv_textarea_set_text(ta, "");
 
-    /* PgUp/PgDn no longer switch it */
+    /* PgUp/PgDn scroll the messages instead, leaving the language alone */
+    lv_obj_t *msgs = ui_chat_get_msg_cont();
+    for (int i = 0; i < 30; i++) ui_chat_add_message("scroll me", i % 2);
+    clock_advance(600);
+    int32_t bottom = lv_obj_get_scroll_y(msgs);
+    int32_t step = lv_obj_get_content_height(msgs) * 3 / 4;
+    assert_true(lv_obj_get_scroll_bottom(msgs) <= 0, "T36.3c: at the bottom (precondition)");
     int before = g_lang_events;
-    tap(LV_KEY_PG_DOWN);
     tap(LV_KEY_PG_UP);
+    clock_advance(600);
+    assert_true(lv_obj_get_scroll_y(msgs) == bottom - step,
+                "T36.3d: PgUp scrolls up three quarters of the view");
+    tap(LV_KEY_PG_UP);
+    clock_advance(600);
+    tap(LV_KEY_PG_DOWN);
+    clock_advance(600);
+    assert_true(lv_obj_get_scroll_y(msgs) == bottom - step, "T36.3e: PgDn scrolls back down");
+    tap(LV_KEY_PG_DOWN);
+    tap(LV_KEY_PG_DOWN);
+    clock_advance(600);
+    assert_true(lv_obj_get_scroll_y(msgs) == bottom, "T36.3f: PgDn stops at the bottom");
+    for (int i = 0; i < 20; i++) tap(LV_KEY_PG_UP);
+    clock_advance(600);
+    assert_true(lv_obj_get_scroll_y(msgs) == 0, "T36.3g: PgUp stops at the top");
     assert_true(g_lang_events == before && ui_chat_language() == LANG_FRENCH,
-                "T36.3c: PgUp/PgDn leave the language alone");
-    assert_textarea_empty("T36.3d: ...and type nothing");
+                "T36.3h: the language didn't change");
+    assert_focused(ta, "T36.3i: the text box keeps focus");
+    assert_textarea_empty("T36.3j: ...and nothing was typed");
 
     /* One-shot (§8.1): a held Ctrl switches once; separate fast taps all act */
     before = g_lang_events;
