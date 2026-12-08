@@ -28,6 +28,8 @@ The one exception is LVGL's libinput driver on the Pi: it reads input on its own
 
 `main.c` builds a **shell** ([shell.c](../pi/src/shell.c)) with three apps behind the `app_t` contract ([app.h](../pi/src/app.h)): **music** (`app_music.c`), **chat** (`app_chat.c`) and **photos** (`app_photos.c`). Each app has its own root object and LVGL focus group; only the visible app's group receives keys. **Esc** opens a full-screen switcher (`switcher.c`) with a live tile per app.
 
+From 1 to 24 December (local time, every year) Home wears a Christmas look ([ui_xmas.c](../pi/src/ui_xmas.c)): snow caps on the tiles, a string of lights, candy canes, a drift and falling snow. It is decided each time the switcher opens, so it turns on and off by itself without a restart, and outside the window Home is the plain one with no extra objects or timers. To see it out of season, run with `CHATBOX_XMAS=1` (`CHATBOX_XMAS=0` keeps it off in December).
+
 The shell hooks every keyboard's read callback, so it sees keys before LVGL does. It swallows keys while the display is locked, routes Esc (app first, then the switcher), and runs one-shot keys through a 450 ms filter (`key_filter.c`) so a held or auto-repeated key acts once. The design notes are at the top of `shell.c`; the key contract is [player-spec.md](player-spec.md) §5 and §8.
 
 `display_sleep.c` dims to a lock overlay after `sleep_lock_secs` and powers the display off after `sleep_off_secs`; the waking key is swallowed. A lock override (`display_sleep_set_lock_override`) stretches the first step to `sleep_photo_viewer_mins` while `app_photos_viewer_showing()` says the photo viewer is on screen.
@@ -75,7 +77,7 @@ Chat hands every `m.image` to `photo_inbox.c`, which downloads it through the di
 | Area | Files |
 |---|---|
 | Entry, loop, chat logic | `main.c` |
-| Shell, apps, switcher, key filter | `shell.{c,h}`, `app.h`, `app_chat.c`, `app_music.c`, `switcher.{c,h}`, `key_filter.{c,h}` |
+| Shell, apps, switcher, key filter | `shell.{c,h}`, `app.h`, `app_chat.c`, `app_music.c`, `switcher.{c,h}`, `ui_xmas.{c,h}`, `key_filter.{c,h}` |
 | Chat UI | `ui_chat.{c,h}`, `ui_sidebar.{c,h}`, `emoji_font.{c,h}`, `emoji_pages.inc`, `avatars.{c,h}`, `font_chat_*.c`, `text_nfc.{c,h}` |
 | Matrix | `matrix_api.{c,h}`, `msg_cache.{c,h}` |
 | Music | `ui_music.{c,h}`, `player.{c,h}`, `library.{c,h}` (`library_stub.c` without SQLite), `library_schema.h` |

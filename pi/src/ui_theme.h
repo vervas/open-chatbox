@@ -74,6 +74,12 @@
 #define UI_C_ALERT       lv_color_hex(0xE0474C)   /* late bubble, unread dot, New */
 #define UI_C_ON_ALERT    lv_color_hex(0xFFFFFF)
 
+/* Home's Christmas look (ui_xmas.h, 1-24 December). Its bulbs reuse
+ * UI_C_ALERT, UI_C_SUN, UI_C_PHOTOS and UI_C_CHAT. */
+#define UI_C_XMAS_BG     lv_color_hex(0xCFDEEC)   /* Home's page */
+#define UI_C_XMAS_RED    lv_color_hex(0xD63B3F)   /* focused tile's shadow, cane stripes */
+#define UI_C_SNOW        lv_color_hex(0xFFFFFF)   /* caps, drift, flakes, cane body */
+
 /* ---- Shape ----------------------------------------------------------------- */
 
 #define UI_RADIUS         20
