@@ -1,5 +1,7 @@
 name: CI
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -17,7 +19,11 @@ jobs:
           sudo apt-get install -y cmake pkg-config libsdl2-dev libcurl4-openssl-dev libjpeg-dev libpng-dev
 
       - name: Run tests
-        run: make test 2> test-output.txt; echo "EXIT_CODE=$?" >> "$GITHUB_ENV"; cat test-output.txt >&2
+        run: |
+          rc=0
+          make test 2> test-output.txt || rc=$?
+          echo "EXIT_CODE=$rc" >> "$GITHUB_ENV"
+          cat test-output.txt >&2
 
       - name: Report results
         if: always()
@@ -48,4 +54,4 @@ jobs:
             echo "::error file=pi/src/test_keyboard.c::$msg"
           done || true
 
-          exit "$EXIT_CODE"
+          exit "${EXIT_CODE:-1}"
