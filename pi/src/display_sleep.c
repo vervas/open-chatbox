@@ -23,6 +23,7 @@
 #include "display_sleep.h"
 #include "lvgl.h"
 #include "matrix_api.h"
+#include "ui_xmas.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,6 +177,7 @@ static void enter_locked(void)
     g_lock_start_ms  = lv_tick_get();
     g_lock_extend_ms = 0;
     overlay_show();
+    ui_xmas_set_paused(true);   /* no snow under the lock screen */
     fprintf(stderr, "display_sleep: → LOCKED\n");
 }
 
@@ -188,6 +190,7 @@ static void enter_off(void)
     if (refr) lv_timer_pause(refr);
 
     display_power(false);
+    ui_xmas_set_paused(true);
     fprintf(stderr, "display_sleep: → OFF\n");
 }
 
@@ -204,6 +207,7 @@ static void enter_active(void)
     }
     overlay_hide();
     g_state = SLEEP_ACTIVE;
+    ui_xmas_set_paused(false);
     fprintf(stderr, "display_sleep: → ACTIVE\n");
 
     /* Wake counts as user interaction — fast-track any backed-off outbox
@@ -345,6 +349,7 @@ void display_sleep_deinit(void)
         g_msg_label = NULL;
     }
     g_state = SLEEP_ACTIVE;
+    ui_xmas_set_paused(false);
     fprintf(stderr, "display_sleep: deinitialised\n");
 }
 

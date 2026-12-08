@@ -27,6 +27,7 @@
 #include "app.h"
 #include "shell.h"
 #include "switcher.h"
+#include "ui_xmas.h"
 #include "key_filter.h"
 #include "avatars.h"
 #include "ui_photos.h"
@@ -4945,6 +4946,243 @@ static void test_group34_photos(void)
 }
 #endif
 
+/* ---- Group 35: Home's Christmas look (ui_xmas.h) ---------------------------------------
+ * The date window, then the switcher with three apps with the look forced on
+ * (snow, caps, lights, red shadow), forced off (nothing left behind) and on
+ * again. Every other group runs with the look forced off (main). Snapshot:
+ * switcher-xmas.png. */
+
+static void test_xmas_dates(void)
+{
+    fprintf(stderr, "\n=== Group 35a: Christmas window dates ===\n");
+    struct tm t;
+    memset(&t, 0, sizeof(t));
+#define DATE(m, d) (t.tm_mon = (m) - 1, t.tm_mday = (d), ui_xmas_active_on(&t))
+    assert_true(!DATE(11, 30), "T35.1a: 30 Nov: off");
+    assert_true(DATE(12, 1), "T35.1b: 1 Dec: on");
+    assert_true(DATE(12, 24), "T35.1c: 24 Dec: on");
+    assert_true(!DATE(12, 25), "T35.1d: 25 Dec: off");
+    assert_true(!DATE(12, 31), "T35.1e: 31 Dec: off");
+    assert_true(!DATE(10, 10), "T35.1f: 10 Oct: off");
+    assert_true(!DATE(1, 10), "T35.1g: 10 Jan: off");
+    assert_true(!ui_xmas_active_on(NULL), "T35.1h: no date: off");
+
+    /* $CHATBOX_XMAS: 1 previews it out of season, 0 keeps it off; the test
+     * override (forced off since main()) wins over both. */
+    setenv("CHATBOX_XMAS", "1", 1);
+    assert_true(!ui_xmas_active_now(), "T35.1i: the test override beats CHATBOX_XMAS");
+    ui_xmas_test_override(0);
+    assert_true(ui_xmas_active_now(), "T35.1j: CHATBOX_XMAS=1: on whatever the date");
+    setenv("CHATBOX_XMAS", "0", 1);
+    assert_true(!ui_xmas_active_now(), "T35.1k: CHATBOX_XMAS=0: off whatever the date");
+    unsetenv("CHATBOX_XMAS");
+    ui_xmas_test_override(2);
+#undef DATE
+}
+
+#ifdef CHATBOX_HAVE_SQLITE
+static lv_color_t sw_shadow(int i) { return lv_obj_get_style_shadow_color(switcher_get_tile(i), 0); }
+
+static void test_group35_xmas(void)
+{
+    fprintf(stderr, "\n=== Group 35: Home's Christmas look ===\n");
+    photos_fixture();
+    g_plib = photo_lib_open(g_pdir);
+    app_photos_configure(g_plib);
+    g_with_photos = true;
+    avatars_setup();
+    music_setup(true, 0, true);
+    open_album(AL_FSP);
+    tap(LV_KEY_DOWN);
+    tap(LV_KEY_ENTER);
+    settle();
+    tap(LV_KEY_ESC);
+    tap(LV_KEY_ESC);
+    ui_sidebar_set_unread(0, true);
+
+    /* Off: today's Home. Remember where everything sits. */
+    ui_xmas_test_override(2);
+    open_switcher();
+    assert_true(!ui_xmas_on() && !ui_xmas_test_has_ornaments() && !ui_xmas_test_snow_running(),
+                "T35.2a: off: no ornaments, no snow timer");
+    assert_true(lv_color_eq(lv_obj_get_style_bg_color(switcher_get_root(), 0), UI_C_BG),
+                "T35.2b: off: the usual page colour");
+    lv_area_t face_off[3], cap_off[3];
+    for (int i = 0; i < 3; i++) {
+        lv_obj_get_coords(switcher_get_tile(i), &face_off[i]);
+        lv_obj_get_coords(switcher_get_caption(i), &cap_off[i]);
+    }
+    tap(LV_KEY_ESC);
+
+    /* On. */
+    ui_xmas_test_override(1);
+    open_switcher();
+    assert_true(ui_xmas_on() && ui_xmas_test_has_ornaments() && ui_xmas_test_snow_running(),
+                "T35.3a: on: ornaments and the snow timer");
+    assert_true(lv_color_eq(lv_obj_get_style_bg_color(switcher_get_root(), 0), UI_C_XMAS_BG),
+                "T35.3b: on: the blue page");
+    assert_true(ui_xmas_test_snow_count() >= 15 && ui_xmas_test_snow_count() <= 20,
+                "T35.3c: 15-20 flakes and dots");
+    {
+        int ok = 0;
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t *cap = ui_xmas_test_cap(i);
+            lv_area_t a, c;
+            lv_obj_get_coords(switcher_get_tile(i), &a);
+            lv_obj_get_coords(switcher_get_caption(i), &c);
+            bool same = a.x1 == face_off[i].x1 && a.y1 == face_off[i].y1 &&
+                        a.x2 == face_off[i].x2 && a.y2 == face_off[i].y2 &&
+                        c.x1 == cap_off[i].x1 && c.y1 == cap_off[i].y1;
+            if (cap && lv_obj_get_parent(cap) == switcher_get_tile(i) &&
+                lv_obj_get_index(cap) < lv_obj_get_index(switcher_get_now_tag(i)) && same)
+                ok++;
+        }
+        assert_true(ok == 3, "T35.3d: a cap per tile, behind the Now tag; tiles and captions don't move");
+    }
+    int f = switcher_get_focus();
+    assert_true(lv_color_eq(sw_shadow(f), UI_C_XMAS_RED), "T35.3e: the focused shadow is red");
+    int x0, y0, x1, y1, dx0, dy0, dx1, dy1;
+    ui_xmas_test_snow_pos(0, &x0, &y0);
+    ui_xmas_test_snow_pos(9, &dx0, &dy0);
+    snapshot("switcher-xmas");
+    clock_advance(2000);
+    ui_xmas_test_snow_pos(0, &x1, &y1);
+    ui_xmas_test_snow_pos(9, &dx1, &dy1);
+    assert_true(y1 > y0 && dy1 > dy0, "T35.3f: flakes and dots fall between ticks");
+    assert_true(x1 != x0 || dx1 != dx0, "T35.3g: and sway");
+
+    /* The keys work as before. */
+    int g0 = switcher_get_focus();
+    tap(g0 > 0 ? LV_KEY_LEFT : LV_KEY_RIGHT);
+    int g1 = switcher_get_focus();
+    assert_true(g1 != g0, "T35.4a: an arrow moves the focus");
+    assert_true(lv_color_eq(sw_shadow(g1), UI_C_XMAS_RED), "T35.4b: the red shadow goes with it");
+    int sh = switcher_get_shake_count(), bo = switcher_get_bounce_count();
+    tap(LV_KEY_UP);
+    assert_true(switcher_get_bounce_count() == bo + 1, "T35.4c: Up bounces");
+    for (int i = 0; i < 3; i++) tap(LV_KEY_LEFT);
+    assert_true(switcher_get_focus() == 0 && switcher_get_shake_count() > sh, "T35.4d: the edge shakes");
+    tap(LV_KEY_ESC);
+    clock_advance(50);
+    assert_true(!shell_switcher_is_open() && !ui_xmas_test_snow_running(),
+                "T35.4e: closed: the snow timer is gone");
+    int px, py;
+    ui_xmas_test_snow_pos(0, &px, &py);
+    clock_advance(500);
+    int qx, qy;
+    ui_xmas_test_snow_pos(0, &qx, &qy);
+    assert_true(px == qx && py == qy, "T35.4f: and nothing moves while it is closed");
+
+    /* The zoom: the caps are out of the way, the switch completes. */
+    open_switcher();
+    assert_true(ui_xmas_test_snow_running(), "T35.5a: open again: snow again");
+    int cur = switcher_get_current();
+    tap(cur == 0 ? LV_KEY_RIGHT : LV_KEY_LEFT);
+    key_down(LV_KEY_ENTER);
+    key_up();
+    clock_advance(20);
+    if (switcher_is_zooming()) {
+        assert_true(lv_obj_has_flag(ui_xmas_test_cap(switcher_get_focus()), LV_OBJ_FLAG_HIDDEN),
+                    "T35.5b: zooming: the cap is hidden");
+    }
+    clock_advance(400);
+    assert_true(!shell_switcher_is_open() && !ui_xmas_test_snow_running(),
+                "T35.5c: the zoom completed, the snow stopped");
+
+    /* Locked or off: the snow stands still and costs nothing; on wake it goes on. */
+    display_sleep_init(1, 2);
+    open_switcher();
+    assert_true(ui_xmas_test_snow_running() && !ui_xmas_test_snow_paused(), "T35.7a: open: snow runs");
+    clock_advance(1100);
+    display_sleep_force_check();
+    assert_true(display_sleep_get_state() == 1 && ui_xmas_test_snow_paused(),
+                "T35.7b: LOCKED: the snow timer is paused");
+    ui_xmas_test_snow_pos(0, &px, &py);
+    clock_advance(1500);
+    ui_xmas_test_snow_pos(0, &qx, &qy);
+    assert_true(px == qx && py == qy, "T35.7c: and nothing moves under the lock");
+    clock_advance(2500);
+    display_sleep_force_check();
+    assert_true(display_sleep_get_state() == 2 && ui_xmas_test_snow_paused(),
+                "T35.7d: OFF: still paused");
+    tap_gap(LV_KEY_LEFT, 50);
+    display_sleep_force_check();
+    assert_true(display_sleep_get_state() == 0 && !ui_xmas_test_snow_paused() &&
+                ui_xmas_test_snow_running(), "T35.7e: wake: the snow timer resumes");
+    ui_xmas_test_snow_pos(0, &qx, &qy);
+    clock_advance(500);
+    ui_xmas_test_snow_pos(0, &px, &py);
+    assert_true(py > qy || (py == qy && px != qx) || py < qy, "T35.7f: and the flakes move on");
+    clock_advance(1100);
+    display_sleep_force_check();
+    assert_true(display_sleep_get_state() == 1, "T35.7g: locked again");
+    shell_close_switcher();
+    assert_true(!ui_xmas_test_snow_running(), "T35.7h: closing Home while locked stops the timer");
+    shell_open_switcher();
+    assert_true(ui_xmas_test_snow_running() && ui_xmas_test_snow_paused(),
+                "T35.7i: opening it under a lock leaves the timer paused");
+    clock_advance(500);
+    ui_xmas_test_snow_pos(0, &px, &py);
+    clock_advance(500);
+    ui_xmas_test_snow_pos(0, &qx, &qy);
+    assert_true(px == qx && py == qy, "T35.7j: nothing moves");
+    display_sleep_deinit();
+    assert_true(!ui_xmas_test_snow_paused(), "T35.7k: display_sleep gone: the timer is released");
+    tap(LV_KEY_ESC);
+    clock_advance(50);
+
+    /* The scratch memory is only held while pictures are drawn; the lights are
+     * drawn once and never depend on the time. */
+    assert_true(!ui_xmas_test_scratch_held(), "T35.8a: no rasteriser scratch memory kept");
+    {
+        int first, last, h;
+        assert_true(ui_xmas_test_lights_rows(&first, &last, &h) && first >= 0 &&
+                    40 + last < 150 && 40 + h <= 150,
+                    "T35.8b: the lights end above the snow caps");
+    }
+    int builds = ui_xmas_test_lights_builds();
+    for (int i = 0; i < 3; i++) {
+        open_switcher();
+        tap(LV_KEY_ESC);
+        clock_advance(61000);          /* the clock's minute digits change */
+    }
+    assert_true(ui_xmas_test_lights_builds() == builds, "T35.8c: reopened: the lights are not redrawn");
+
+    /* Back to off at the next opening: nothing left behind. */
+    ui_xmas_test_override(2);
+    open_switcher();
+    assert_true(!ui_xmas_on() && !ui_xmas_test_has_ornaments() && !ui_xmas_test_snow_running(),
+                "T35.6a: 25 December: ornaments removed, no timer");
+    assert_true(lv_color_eq(lv_obj_get_style_bg_color(switcher_get_root(), 0), UI_C_BG) &&
+                !lv_obj_has_flag(switcher_get_tile(0), LV_OBJ_FLAG_OVERFLOW_VISIBLE) &&
+                lv_color_eq(sw_shadow(switcher_get_focus()), UI_C_INK),
+                "T35.6b: page colour, tile flags and shadow as before");
+    {
+        int same = 0;
+        for (int i = 0; i < 3; i++) {
+            lv_area_t a, c;
+            lv_obj_get_coords(switcher_get_tile(i), &a);
+            lv_obj_get_coords(switcher_get_caption(i), &c);
+            if (a.x1 == face_off[i].x1 && a.y1 == face_off[i].y1 && c.x1 == cap_off[i].x1) same++;
+        }
+        assert_true(same == 3, "T35.6c: the same geometry");
+    }
+    tap(LV_KEY_ESC);
+    clock_advance(50);
+    ui_xmas_test_override(1);
+    open_switcher();
+    assert_true(ui_xmas_on() && ui_xmas_test_snow_running(), "T35.6d: 1 December: on again, no restart");
+    tap(LV_KEY_ESC);
+    ui_xmas_test_override(2);
+
+    music_teardown();
+    g_with_photos = false;
+    app_photos_configure(NULL);
+    photo_lib_close(g_plib);
+    g_plib = NULL;
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     const char *cfg_path = (argc > 1) ? argv[1] : "test/fixtures/chatbox.conf";
@@ -4980,6 +5218,7 @@ int main(int argc, char *argv[])
     fprintf(stderr, "=== Keyboard Navigation Tests ===\n");
     fprintf(stderr, "Config: %d contacts\n", g_cfg.contact_count);
 
+    ui_xmas_test_override(2);          /* every other group: today's Home, whatever the date */
     test_group1_sidebar_navigation();
     test_group2_chat_navigation();
     test_group3_emoji_open_close();
@@ -4991,6 +5230,7 @@ int main(int argc, char *argv[])
     test_group8_new_divider();
     test_group11_panel_cache_focus();
     test_group9_display_sleep();
+    test_xmas_dates();
 
     /* App shell (T4): the groups below run with the shell and a fake clock. */
     test_group12_shell_boot_and_esc();
@@ -5024,6 +5264,7 @@ int main(int argc, char *argv[])
 #ifdef CHATBOX_HAVE_SQLITE
     test_group33_chat_snapshot();
     test_group34_photos();
+    test_group35_xmas();
 #endif
 
     fprintf(stderr, "\n=== Results: %d tests, %d failures ===\n",

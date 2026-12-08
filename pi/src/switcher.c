@@ -37,6 +37,12 @@
  *     only redraws the tiles' old and new areas. The shadows are solid
  *     (width 2), not blurred.
  *
+ * From 1 to 24 December Home wears the Christmas look (ui_xmas.h): decided
+ * at every switcher_open(), so on 25 December it is today's look again. The
+ * ornaments are objects ui_xmas adds to this overlay (snow caps are children
+ * of the tiles, behind the Now tag; they never touch a tile's content box),
+ * and the snow timer runs only while the switcher is open.
+ *
  * Animations never block input: the shell calls switcher_finish_anims()
  * on every key press edge before the key is dispatched, which jumps any
  * animation to its end state (a zoom completes its app switch), so the
@@ -47,6 +53,7 @@
 #include "shell.h"
 #include "ui_theme.h"
 #include "ui_hints.h"
+#include "ui_xmas.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -89,6 +96,7 @@ typedef struct {
 
 static lv_obj_t   *g_root      = NULL;
 static lv_obj_t   *g_sink      = NULL;
+static lv_obj_t   *g_hello     = NULL;
 static lv_obj_t   *g_clock     = NULL;
 static lv_group_t *g_group     = NULL;
 static lv_timer_t *g_clock_tmr = NULL;
@@ -134,6 +142,7 @@ static void apply_marks(void)
         bool focus = (i == g_focus);
         /* Neither mark touches the tile's content box (see the header). */
         ui_sticker(tile, focus ? SW_RING_FOCUS : SW_RING, focus ? SW_SHADOW_FOCUS : 0);
+        ui_xmas_focus_shadow(tile, focus);
         if (i == g_current) lv_obj_clear_flag(g_tiles[i].now_tag, LV_OBJ_FLAG_HIDDEN);
         else                lv_obj_add_flag(g_tiles[i].now_tag, LV_OBJ_FLAG_HIDDEN);
     }
@@ -212,6 +221,7 @@ static void stop_all_anims(void)
         lv_obj_set_size(t->tile, t->w, t->h);
         lv_obj_set_style_radius(t->tile, UI_RADIUS_BIG, 0);   /* the zoom squares it */
     }
+    ui_xmas_hide_caps(false);
     g_zoom_idx = -1;
 }
 
@@ -273,6 +283,7 @@ void switcher_create(lv_obj_t *parent, const switcher_tile_info_t *tiles, int co
     lv_obj_add_flag(g_root, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *hello = lv_label_create(g_root);
+    g_hello = hello;
     lv_label_set_text(hello, "Hi there!");
     lv_obj_set_style_text_font(hello, &font_title_48, 0);
     lv_obj_set_style_text_color(hello, UI_C_INK, 0);
@@ -380,8 +391,9 @@ void switcher_destroy(void)
         if (g_group) lv_group_remove_all_objs(g_group);
         lv_obj_delete(g_root);
     }
+    ui_xmas_destroy();
     if (g_group) lv_group_delete(g_group);
-    g_root = g_sink = g_clock = NULL;
+    g_root = g_sink = g_clock = g_hello = NULL;
     g_group = NULL;
     g_count = 0;
 }
@@ -405,8 +417,17 @@ void switcher_open(const char *current_id)
     int cur = tile_index(current_id);
     g_current = cur >= 0 ? cur : 0;
     g_focus   = g_current;
-    apply_marks();
     update_clock();
+    {
+        ui_xmas_scene_t sc = { .root = g_root, .hello = g_hello, .clock = g_clock,
+                               .count = g_count };
+        for (int i = 0; i < g_count && i < UI_XMAS_MAX_TILES; i++) {
+            sc.tile[i] = g_tiles[i].tile;
+            sc.tag[i]  = g_tiles[i].now_tag;
+        }
+        ui_xmas_open(&sc);   /* before the marks: the focused shadow's colour */
+    }
+    apply_marks();
     if (!g_clock_tmr) g_clock_tmr = lv_timer_create(clock_timer_cb, 1000, NULL);
 
     lv_obj_move_foreground(g_root);
@@ -430,6 +451,7 @@ void switcher_close(void)
         lv_timer_delete(g_clock_tmr);
         g_clock_tmr = NULL;
     }
+    ui_xmas_close();
     lv_obj_add_flag(g_root, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -473,6 +495,7 @@ bool switcher_handle_key(uint32_t key)
             lv_obj_t *tile = g_tiles[g_focus].tile;
             ui_sticker(tile, 0, 0);
             lv_obj_set_style_radius(tile, 0, 0);
+            ui_xmas_hide_caps(true);   /* a cap would float over the growing tile */
             lv_obj_move_foreground(tile);
             start_anim(tile, zoom_exec, 0, 1024, SW_ZOOM_MS, 0,
                        lv_anim_path_ease_out, zoom_ready_cb);

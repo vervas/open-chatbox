@@ -192,6 +192,7 @@ set(MUSIC_SOURCES
 set(THEME_SOURCES
     src/ui_theme.c
     src/ui_hints.c
+    src/ui_xmas.c
     src/font_chat_28.c
     src/font_chat_36.c
     src/font_chat_48.c
