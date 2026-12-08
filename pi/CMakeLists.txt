@@ -225,6 +225,7 @@ add_executable(chatbox
     src/display_sleep.c
     src/avatars.c
     src/emoji_font.c
+    src/emoji_lookup.c
     ${THEME_SOURCES}
 )
 
@@ -381,6 +382,22 @@ target_compile_options(test_lang PRIVATE
 )
 
 # -------------------------------------------------------------------------
+# test_emoji — which code points draw as a Twemoji PNG (pure C, no LVGL)
+# -------------------------------------------------------------------------
+add_executable(test_emoji
+    src/test_emoji.c
+    src/emoji_lookup.c
+)
+
+target_compile_definitions(test_emoji PRIVATE
+    EMOJI_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/assets/emoji"
+)
+
+target_compile_options(test_emoji PRIVATE
+    -Wall -Wextra -Wno-unused-parameter
+)
+
+# -------------------------------------------------------------------------
 # test_player — the player core / mpv client (src/player.c, docs/player-spec.md
 # §9) against an in-process fake mpv, plus test_fake_mpv, a stand-in mpv
 # binary for the one test that spawns a real process. Pure C + cJSON: no
@@ -475,6 +492,7 @@ add_executable(test_keyboard
     src/display_sleep.c
     src/avatars.c
     src/emoji_font.c
+    src/emoji_lookup.c
     ${THEME_SOURCES}
 )
 

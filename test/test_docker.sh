@@ -37,6 +37,7 @@ run test_msg_cache
 run test_sync_merge
 run test_key_filter
 run test_lang
+run test_emoji
 run test_player
 run test_indexer
 run test_library

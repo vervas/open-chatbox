@@ -55,7 +55,7 @@ pi/build-native/test_async   # async dispatcher unit tests
 pi/build-native/test_msg_cache
 pi/build-native/test_sync_merge
 pi/build-native/test_config test/fixtures/chatbox.conf
-pi/build-native/test_key_filter  pi/build-native/test_lang  pi/build-native/test_player  pi/build-native/test_indexer  pi/build-native/test_library  pi/build-native/test_photos
+pi/build-native/test_key_filter  pi/build-native/test_lang  pi/build-native/test_emoji  pi/build-native/test_player  pi/build-native/test_indexer  pi/build-native/test_library  pi/build-native/test_photos
 ```
 
 `make build` uses `pi/build-native`; containers use `pi/build-docker`. Never point a container at `pi/build` or `pi/build-native`: they hold macOS CMake caches that Linux cmake rejects. The commands here use the standalone `docker-compose`; `docker compose` works the same. The Docker image has real `mpv`/`ffmpeg`, so `test_player`'s real-mpv suite and `test_indexer`'s real-ffprobe test run there (they skip where the tools are missing).
