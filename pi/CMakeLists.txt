@@ -33,6 +33,10 @@ message(STATUS "Chatbox profiling: ${CHATBOX_PROFILE}")
 # nothing. The copy travels with the sources to the Pi (deploy rsyncs pi/),
 # so the Pi can swap versions too. A copied-over submodule .git pointer
 # would make every `git apply` fail; deploy-to-pi.sh keeps it off the Pi.
+# GIT_CEILING_DIRECTORIES stops git at lib/: without it, a source tree with
+# no .git of its own inside some other repo (a Pi home that is a dotfiles
+# repo) makes `git apply` check paths against that repo, skip every file and
+# report "up to date" with nothing applied.
 set(LVGL_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-keyboard-drivers.patch")
 set(LVGL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl")
 set(LVGL_PATCH_APPLIED "${LVGL_DIR}/.chatbox-keyboard.patch")
@@ -40,7 +44,9 @@ if(EXISTS "${LVGL_PATCH}")
     # Reconfigure when the patch changes, so `cmake --build` picks it up
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LVGL_PATCH}")
     function(lvgl_git_apply out)
-        execute_process(COMMAND git apply ${ARGN}
+        execute_process(COMMAND ${CMAKE_COMMAND} -E env
+                "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_SOURCE_DIR}/lib"
+                git apply ${ARGN}
             WORKING_DIRECTORY "${LVGL_DIR}"
             RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE log)
         set(${out} ${rc} PARENT_SCOPE)
@@ -61,9 +67,11 @@ if(EXISTS "${LVGL_PATCH}")
         endif()
         if(NOT F_CHECK EQUAL 0)
             message(FATAL_ERROR
-                "LVGL keyboard patch: lib/lvgl has another version applied and it "
-                "can't be swapped (${F_CHECK_LOG}). Reset the patched files "
-                "(git -C pi/lib/lvgl checkout -- src/drivers) and configure again.")
+                "LVGL keyboard patch: can't check or swap the patch in lib/lvgl "
+                "(${F_CHECK_LOG}). On a git checkout: reset the patched files with "
+                "`git -C pi/lib/lvgl checkout -- src/drivers` and configure again. "
+                "On the Pi (a deployed copy, no git): do that on the machine you "
+                "deploy from, configure there once, and deploy again.")
         endif()
         lvgl_git_apply(APPLY "${LVGL_PATCH}")
         if(NOT APPLY EQUAL 0)
