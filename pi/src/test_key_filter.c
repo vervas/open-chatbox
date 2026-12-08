@@ -35,7 +35,6 @@ static const char *ctx_name(key_ctx_t c)
     case KEY_CTX_SWITCHER:      return "switcher";
     case KEY_CTX_CHAT:          return "chat";
     case KEY_CTX_PHOTOS:        return "photos";
-    case KEY_CTX_CHAT_TYPING:   return "chat_typing";
     default:                    return "?";
     }
 }
@@ -54,17 +53,17 @@ static void test_one_shot_table(void)
         { KF_KEY_PGDN,  "PgDn"  }, { KF_KEY_MENU,  "Menu"  },
         { KEY_TAB,      "Tab"   }, { KEY_A,        "a"     },
         { KEY_BKSP,     "Bksp"  }, { KF_KEY_DEL,   "Del"   },
+        { KF_KEY_LANG,  "Ctrl"  },
     };
     /* Rows: contexts; columns: keys above. 1 = one-shot. */
-    static const int expect[KEY_CTX_COUNT][14] = {
-        /*                   Spc Ent  L   R  Esc Up  Dn PgU PgD Mnu Tab  a  Bs Del */
-        [KEY_CTX_MUSIC_BROWSE] = {1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0},
-        [KEY_CTX_NOW_PLAYING]   = {1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0},
-        [KEY_CTX_NO_MUSIC]      = {1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        [KEY_CTX_SWITCHER]      = {0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        [KEY_CTX_CHAT]          = {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        [KEY_CTX_PHOTOS]        = {0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-        [KEY_CTX_CHAT_TYPING]   = {0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0},
+    static const int expect[KEY_CTX_COUNT][15] = {
+        /*                   Spc Ent  L   R  Esc Up  Dn PgU PgD Mnu Tab  a  Bs Del Ctl */
+        [KEY_CTX_MUSIC_BROWSE] = {1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0},
+        [KEY_CTX_NOW_PLAYING]   = {1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0},
+        [KEY_CTX_NO_MUSIC]      = {1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        [KEY_CTX_SWITCHER]      = {0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        [KEY_CTX_CHAT]          = {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+        [KEY_CTX_PHOTOS]        = {0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
     };
 
     for (int c = 0; c < KEY_CTX_COUNT; c++) {

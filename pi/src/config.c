@@ -202,13 +202,10 @@ int config_parse(const char *path, config_t *cfg)
                 } else if (strcmp(field, "avatar") == 0) {
                     safe_copy(c->avatar, value, sizeof(c->avatar));
                 } else if (strcmp(field, "lang") == 0) {
-                    int lang = lang_from_name(value);
-                    if (lang < 0) {
-                        fprintf(stderr, "config_parse: line %d: unknown %s '%s', using none\n",
-                                line_num, key, value);
-                        lang = LANG_NONE;
-                    }
-                    c->lang = (chat_lang_t)lang;
+                    char bad[32];
+                    if (lang_list_parse(value, &c->langs, bad, sizeof(bad)) > 0)
+                        fprintf(stderr, "config_parse: line %d: unknown %s '%s', skipped\n",
+                                line_num, key, bad);
                 }
                 if (idx >= cfg->contact_count)
                     cfg->contact_count = idx + 1;
@@ -300,9 +297,15 @@ void config_print(const config_t *cfg)
     printf("photos_dir = %s\n",           cfg->photos_dir);
     printf("sleep_photo_viewer_mins = %d\n", cfg->sleep_photo_viewer_mins);
     for (int i = 0; i < cfg->contact_count; i++) {
+        const lang_list_t *ll = &cfg->contacts[i].langs;
+        char langs[32] = "none";
+        size_t off = 0;
+        for (int j = 0; j < ll->n && off < sizeof(langs); j++)
+            off += (size_t)snprintf(langs + off, sizeof(langs) - off, "%s%s",
+                                    j ? "," : "", lang_name(ll->lang[j]));
         printf("contact[%d]: %s = %s (avatar=%s, lang=%s)\n",
                i, cfg->contacts[i].name, cfg->contacts[i].room_id,
                cfg->contacts[i].avatar[0] ? cfg->contacts[i].avatar : "default",
-               lang_name(cfg->contacts[i].lang));
+               langs);
     }
 }

@@ -41,11 +41,19 @@ static void row_focus_cb(lv_event_t *e);
 static void next_contact_async(void *unused);
 static bool g_next_pending;
 
+static void sidebar_deleted_cb(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == g_sidebar) g_sidebar = NULL;
+}
+
+lv_obj_t *ui_sidebar_get(void) { return g_sidebar; }
+
 void ui_sidebar_create(lv_obj_t *parent, const config_t *cfg,
                        void (*on_select)(int contact_idx))
 {
     g_on_select = on_select;
     g_sidebar = parent;
+    lv_obj_add_event_cb(parent, sidebar_deleted_cb, LV_EVENT_DELETE, NULL);
     g_count = cfg->contact_count;
     if (g_count > CONFIG_MAX_CONTACTS) g_count = CONFIG_MAX_CONTACTS;
     for (int i = 0; i < CONFIG_MAX_CONTACTS; i++) g_unread_seq[i] = 0;

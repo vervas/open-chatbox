@@ -4,6 +4,8 @@
 
 #include "lang.h"
 
+#include <ctype.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 #include <strings.h>
@@ -38,15 +40,18 @@ static const accent_t g_french_grave[] = {
 
 typedef struct {
     const char     *name;
+    const char     *label;      /* the input bar's sticker */
+    const char     *flag;       /* emoji asset basename */
     const char     *xkb_layout;
     const accent_t *acute;      /* ` + vowel */
     const accent_t *grave;      /* `` + vowel */
 } lang_info_t;
 
 static const lang_info_t g_langs[LANG_COUNT] = {
-    [LANG_NONE]   = { "none", NULL, NULL,           NULL           },
-    [LANG_GREEK]  = { "gr",   "gr", g_greek,        NULL           },
-    [LANG_FRENCH] = { "fr",   NULL, g_french_acute, g_french_grave },
+    [LANG_NONE]    = { "none", "",   NULL,          NULL, NULL,           NULL           },
+    [LANG_GREEK]   = { "gr",   "ΕΛ", "1f1ec-1f1f7", "gr", g_greek,        NULL           },
+    [LANG_FRENCH]  = { "fr",   "FR", "1f1eb-1f1f7", NULL, g_french_acute, g_french_grave },
+    [LANG_ENGLISH] = { "en",   "EN", "1f1ec-1f1e7", NULL, NULL,           NULL           },
 };
 
 static const lang_info_t *info(chat_lang_t lang)
@@ -62,11 +67,72 @@ int lang_from_name(const char *name)
         return LANG_GREEK;
     if (strcasecmp(name, "fr") == 0 || strcasecmp(name, "french") == 0)
         return LANG_FRENCH;
+    if (strcasecmp(name, "en") == 0 || strcasecmp(name, "english") == 0)
+        return LANG_ENGLISH;
     return -1;
 }
 
 const char *lang_name(chat_lang_t lang)       { return info(lang)->name; }
+const char *lang_label(chat_lang_t lang)      { return info(lang)->label; }
+const char *lang_flag_asset(chat_lang_t lang) { return info(lang)->flag; }
 const char *lang_xkb_layout(chat_lang_t lang) { return info(lang)->xkb_layout; }
+
+int lang_list_parse(const char *value, lang_list_t *out, char *bad, size_t bad_len)
+{
+    int unknown = 0;
+    memset(out, 0, sizeof(*out));
+    if (bad && bad_len) bad[0] = '\0';
+    if (!value) return 0;
+
+    const char *p = value;
+    for (;;) {
+        /* One name: up to the next comma, without the spaces around it */
+        const char *end = strchr(p, ',');
+        if (!end) end = p + strlen(p);
+        const char *a = p, *b = end;
+        while (a < b && isspace((unsigned char)*a)) a++;
+        while (b > a && isspace((unsigned char)b[-1])) b--;
+
+        char name[32];
+        size_t len = (size_t)(b - a);
+        int lang = -1;
+        if (len < sizeof(name)) {
+            memcpy(name, a, len);
+            name[len] = '\0';
+            lang = lang_from_name(name);
+        }
+        if (lang < 0) {
+            if (unknown++ == 0 && bad && bad_len) {
+                size_t n = len < bad_len - 1 ? len : bad_len - 1;
+                memcpy(bad, a, n);
+                bad[n] = '\0';
+            }
+        } else if (lang != LANG_NONE) {
+            bool seen = false;
+            for (int i = 0; i < out->n; i++)
+                if (out->lang[i] == (chat_lang_t)lang) seen = true;
+            if (!seen && out->n < LANG_LIST_MAX)
+                out->lang[out->n++] = (chat_lang_t)lang;
+        }
+
+        if (*end == '\0') break;
+        p = end + 1;
+    }
+    return unknown;
+}
+
+chat_lang_t lang_list_at(const lang_list_t *list, int idx)
+{
+    if (!list || idx < 0 || idx >= list->n) return LANG_NONE;
+    return list->lang[idx];
+}
+
+int lang_list_step(int n, int idx, int delta)
+{
+    if (n <= 0) return 0;
+    int next = (idx + delta) % n;
+    return next < 0 ? next + n : next;
+}
 
 static const char *lookup(const accent_t *a, uint32_t vowel)
 {

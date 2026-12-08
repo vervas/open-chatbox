@@ -29,7 +29,7 @@ The README is the front page; the details live in `docs/` (building.md · config
 - `pi/src/font_chat_{28,36,48}.c` (reading text: Didact Gothic, DejaVu Sans for the few glyphs it lacks) and `font_title_{28,36,48}.c` (titles: M PLUS Rounded 1c ExtraBold, subset to Latin + Greek) — bitmaps from `pi/fonts/`; a character outside their ranges draws as a box. Regenerate all six with `make fonts` (`lv_font_conv@1.5.3`; 1.5.2 emits LVGL 8 code). Andika has no Greek: don't swap it in
 - `pi/src/msg_cache.{c,h}` — per-room message cache (the rooms' timelines; dedup by `event_id`, 200 events per room)
 - `pi/src/sync_merge.{c,h}` — folds a `/sync` response into msg_cache: the initial sync seeds each contact's timeline, incremental syncs append only new events
-- `pi/src/lang.{c,h}` — per-contact typing language (`contact.N.lang = gr | fr`): the `` ` `` + vowel accent combo (applied in `ui_chat.c`'s `LV_EVENT_INSERT` hook) and the XKB layout `main.c` swaps into the libinput keyboard on `show_chat` (under the driver's `event_lock`: LVGL's libinput worker thread runs xkb)
+- `pi/src/lang.{c,h}` — per-contact typing languages (`contact.N.lang = gr | fr | en`, or a comma list like `fr,en`; the chat opens in the first, Ctrl switches to the next, `ui_chat.c` draws the flag sticker): the `` ` `` + vowel accent combo (applied in `ui_chat.c`'s `LV_EVENT_INSERT` hook) and the XKB layout `main.c` swaps into the libinput keyboard on `show_chat` and on a switch (`on_language`, under the driver's `event_lock`: LVGL's libinput worker thread runs xkb). The chosen language per contact lives in `main.c`'s `g_lang_idx` (reset on restart)
 - `pi/src/config.{c,h}` — INI parser for `/etc/chatbox.conf`
 - `pi/src/display_sleep.{c,h}` — lock overlay after `sleep_lock_secs`, display off after `sleep_off_secs`; `display_sleep_set_lock_override` gives the Photos viewer `sleep_photo_viewer_mins` (20) instead, polled every check so leaving the viewer restores the normal timeout
 - `pi/src/test_*.c` — unit tests (built as separate binaries)
@@ -60,7 +60,7 @@ pi/build-native/test_key_filter  pi/build-native/test_lang  pi/build-native/test
 
 `make build` uses `pi/build-native`; containers use `pi/build-docker`. Never point a container at `pi/build` or `pi/build-native`: they hold macOS CMake caches that Linux cmake rejects. The commands here use the standalone `docker-compose`; `docker compose` works the same. The Docker image has real `mpv`/`ffmpeg`, so `test_player`'s real-mpv suite and `test_indexer`'s real-ffprobe test run there (they skip where the tools are missing).
 
-`test_keyboard`'s SQLite-only groups (music 21-30, chat 32-33's `chat_lang_*`, `chat_screen`, `chat_emoji_panel`, and Photos 34's `photos-*`, `switcher-three-apps`, `chat_photo_bubbles*`) also write PNG snapshots of the screens to `$TMPDIR/chatbox-snapshots/` (captured from the test display's flush callback) — look at them after UI changes.
+`test_keyboard`'s SQLite-only groups (music 21-30, chat 32-33 and 36's `chat_lang_*`, `chat_screen`, `chat_emoji_panel`, and Photos 34's `photos-*`, `switcher-three-apps`, `chat_photo_bubbles*`) also write PNG snapshots of the screens to `$TMPDIR/chatbox-snapshots/` (captured from the test display's flush callback) — look at them after UI changes.
 
 A clean reconfigure is `rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`. **Do this whenever you've pulled changes that touch `pi/patches/` or the lvgl submodule** — see the gotcha below.
 
@@ -100,14 +100,15 @@ Defined in `pi/src/ui_chat.c` lines 37-39:
 | Code | Source key | Action |
 |---|---|---|
 | `0x04` | Menu / Win / Super_L / Super_R | chat: toggle emoji panel. Music: toggle Now Playing ⇄ the album grid (one-shot; nothing loaded → bounce). Switcher, "No music yet": ignored |
-| `0x05` | PageUp | chat: previous emoji page (only when panel is open). Music: volume +5 % (overlay) |
-| `0x06` | PageDown | chat: next emoji page (only when panel is open). Music: volume −5 % (overlay) |
+| `0x05` | PageUp | chat: previous emoji page (only when the panel is open). Music: volume +5 % (overlay) |
+| `0x06` | PageDown | chat: next emoji page (only when the panel is open). Music: volume −5 % (overlay) |
+| `0x07` | Ctrl_L / Ctrl_R | chat: the next typing language, wrapping round, one-shot (contacts with 2+ in `contact.N.lang`). Elsewhere: ignored |
 | `LV_KEY_ESC` | Esc | chat: close the emoji panel if open; music: Now Playing → the album page → the grid; photos: close the delete confirm, else the viewer → the grid; otherwise the shell opens the app switcher (Esc there closes it) |
 | `LV_KEY_DEL` (127) | Delete | photos: delete the selected / open photo, after the confirm sticker (Enter = yes, Esc = no; one-shot). Chat: the textarea's forward delete. Not in the LVGL patch: SDL maps `SDLK_DELETE`, libinput's xkb fallback yields 0x7F |
 
 Space, PgUp and PgDn are music keys only while music is visible (player spec D5); the full per-context key contract is `docs/player-spec.md` §8, and music's one-shot contexts come from `ui_music_key_ctx()`.
 
-Handler is wired to the textarea, send button, and emoji panel ([ui_chat.c:389-390, 735](pi/src/ui_chat.c#L389)). The Win key only fires the toggle when one of those widgets has focus. Sidebar focus → no effect.
+Handler (`chat_key_cb`) is wired to the textarea (as an `LV_EVENT_PREPROCESS` callback, so Win/PgUp/PgDn are never typed into it as control characters), send button, and emoji panel. The Win key only fires the toggle when one of those widgets has focus. Sidebar focus → no effect. Chat's one-shot keys are filtered in the shell's read hook with `app_t.key_ctx` (`KEY_CTX_CHAT`: Esc and Ctrl).
 
 Esc never reaches LVGL on a real keyboard: the shell's read hook (`shell.c`) intercepts it, asks the visible app's `on_key` (chat → `ui_chat_close_emoji_panel()`, music → `ui_music_handle_esc()`, photos → `ui_photos_handle_esc()`), else toggles the switcher.
 

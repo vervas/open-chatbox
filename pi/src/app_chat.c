@@ -12,10 +12,11 @@
  * and display_sleep.c's lv_group_get_default() calls still mean "chat's
  * group", and chat code is unchanged.
  *
- * Keys come straight from LVGL (chat doesn't filter them; the shell records
- * them). The only key the shell asks about is Esc: with the emoji panel
- * open, Esc closes it and chat consumes it; otherwise the shell opens the
- * switcher.
+ * Keys come straight from LVGL (chat doesn't filter them; the shell's read
+ * hook filters each press in chat_key_ctx's context: Ctrl switches the
+ * typing language and is one-shot, §8.1). The only key the shell
+ * asks about is Esc: with the emoji panel open, Esc closes it and chat
+ * consumes it; otherwise the shell opens the switcher.
  *
  * Live tile (T9, §6): the number of contacts with unread messages and the
  * newest sender's avatar, or a speech-bubble icon when nobody is unread.
@@ -165,6 +166,12 @@ static bool chat_on_key(uint32_t key)
 {
     if (key == LV_KEY_ESC) return ui_chat_close_emoji_panel();
     return false;
+}
+
+/* Ctrl switches the language, one step per press; PgUp/PgDn repeat. */
+static key_ctx_t chat_key_ctx(void)
+{
+    return KEY_CTX_CHAT;
 }
 
 /* ---- Live tile ----------------------------------------------------------- */
@@ -418,6 +425,13 @@ static const ui_hint_t k_hints_chat[] = {
     { { "Tab" }, "next contact", false },
     { { "Esc" }, "home", true },
 };
+static const ui_hint_t k_hints_chat_langs[] = {
+    { { "Enter" }, "send", false },
+    { { "Win" }, "emoji", false },
+    { { "Ctrl" }, "language", false },
+    { { "Tab" }, "next contact", false },
+    { { "Esc" }, "home", true },
+};
 static const ui_hint_t k_hints_emoji[] = {
     { { UI_KEY_LEFT, UI_KEY_UP, UI_KEY_DOWN, UI_KEY_RIGHT }, "choose", false },
     { { "Enter" }, "add", false },
@@ -430,6 +444,10 @@ static const ui_hint_t *chat_hints(int *n)
 {
     if (g_nocontacts)           { *n = N_HINTS(k_hints_nocontacts); return k_hints_nocontacts; }
     if (ui_chat_emoji_open())  { *n = N_HINTS(k_hints_emoji); return k_hints_emoji; }
+    if (ui_chat_language_count() >= 2) {
+        *n = N_HINTS(k_hints_chat_langs);
+        return k_hints_chat_langs;
+    }
     *n = N_HINTS(k_hints_chat);   /* a chat is always open */
     return k_hints_chat;
 }
@@ -447,6 +465,7 @@ const app_t app_chat = {
     .badge       = chat_badge,
     .peek_render = chat_peek_render,
     .hints       = chat_hints,
+    .key_ctx     = chat_key_ctx,
 };
 
 #ifdef CHATBOX_TESTING

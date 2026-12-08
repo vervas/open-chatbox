@@ -29,7 +29,7 @@ sleep_photo_viewer_mins = 20
 contact.1.name = Mum
 contact.1.room_id = !AbCdEfGhIjKlMnOp:matrix.example.org
 contact.1.avatar = mum
-contact.1.lang = fr
+contact.1.lang = fr,en
 
 contact.2.name = Dad
 contact.2.room_id = !QrStUvWxYzAbCdEf:matrix.example.org
@@ -84,15 +84,18 @@ make avatar IN=photo.heic OUT=avatars/mum.png     # 84×84 picture centred on a 
 
 ### Typing language
 
-`contact.N.lang` sets the keyboard for that contact's chat:
+`contact.N.lang` sets the keyboard for that contact's chat. It takes one language or a comma list (`fr,en`, `gr,en`, `gr,en,fr`); the chat opens in the first.
 
 | `lang` | Keyboard while that chat is open | `` ` `` then a vowel | ` `` `` ` then a vowel |
 |---|---|---|---|
 | `gr` | Greek XKB layout (α on A, ε on E, …) | ά έ ή ί ό ύ ώ (and capitals) | same as one `` ` `` (the first `` ` `` stays) |
 | `fr` | stays US QWERTY | á é í ó ú (and capitals) | à è ì ò ù (and capitals) |
+| `en` | stays US QWERTY | nothing | nothing |
 | none / unset | default | nothing | nothing |
 
-One `` ` `` gives the acute (é, and the Greek tonos); two give the grave (è). The `` ` `` shows as soon as it is typed and becomes the accented letter when the vowel follows; any other key leaves a plain `` ` ``. Backspace removes the whole accented letter. The layout switch only happens on the framebuffer build (libinput + xkbcommon); the SDL build types through the OS layout, but the accent combo works on both. Code: `pi/src/lang.{c,h}`.
+**Switching.** With two or more languages, a tile at the foot of the contacts column shows the language's flag (🇬🇷 / 🇫🇷 / 🇬🇧), `ΕΛ` / `FR` / `EN`, and a dot per language with the active one filled. **Ctrl** (left or right) picks the next language, wrapping round; the tile hops and changes, and the keyboard layout and accent combo follow. One press is one step (a held key switches once). With one language or none there is no tile and Ctrl does nothing. The chosen language is remembered per contact while the kiosk runs (switching contacts and back keeps it); a restart starts from the first again.
+
+One `` ` `` gives the acute (é, and the Greek tonos); two give the grave (è). The `` ` `` shows as soon as it is typed and becomes the accented letter when the vowel follows; any other key leaves a plain `` ` ``. Backspace removes the whole accented letter. An unknown name warns and is skipped (the rest of the list still counts); repeats and `none` in a list are ignored. The layout switch only happens on the framebuffer build (libinput + xkbcommon); the SDL build types through the OS layout, but the accent combo works on both. Code: `pi/src/lang.{c,h}`.
 
 ## Parser rules
 

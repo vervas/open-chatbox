@@ -59,6 +59,10 @@ const char *ui_sidebar_contact_name(int contact_idx);
  */
 void ui_sidebar_set_unread_listener(void (*cb)(void));
 
+/** The shelf itself (NULL before ui_sidebar_create): chat puts the open
+ *  chat's language sticker at its foot. */
+lv_obj_t *ui_sidebar_get(void);
+
 /**
  * Remove all sidebar contact rows from the default keyboard group.
  */
