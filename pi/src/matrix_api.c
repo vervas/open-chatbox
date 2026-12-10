@@ -1,5 +1,11 @@
 /**
  * matrix_api.c — Matrix client-server API client implementation
+ *
+ * The async dispatcher (the app's only way to the homeserver) moves its
+ * bytes through matrix_http.h: curl_multi on the Pi and the desktop,
+ * emscripten_fetch in the browser build (CHATBOX_HTTP_FETCH). The
+ * synchronous calls (test_api only) are curl and are left out of the
+ * browser build.
  */
 
 #include "matrix_api.h"
@@ -11,8 +17,13 @@
 #include <string.h>
 #include <time.h>
 
-#include <curl/curl.h>
 #include "cJSON.h"
+#include "matrix_http.h"
+
+#ifndef CHATBOX_HTTP_FETCH
+#  define MATRIX_HAVE_SYNC_API
+#  include <curl/curl.h>
+#endif
 
 /* -------------------------------------------------------------------------
  * Internal state
@@ -23,24 +34,21 @@ static char g_token[512];
 static int  g_initialized = 0;
 static unsigned int g_txn_counter = 0;
 
-/* Persistent CURL easy handle. Reused across requests so libcurl can keep
- * the underlying TCP connection + TLS session alive between polls.
- * curl_easy_reset() between calls clears request-specific options without
- * dropping the connection cache. */
+/* The async dispatcher's transport is up (matrix_http_init). */
+static bool g_async_ready = false;
+
+typedef matrix_http_buf_t response_buf_t;
+
+#ifdef MATRIX_HAVE_SYNC_API
+/* Persistent CURL easy handle for the synchronous calls. Reused across
+ * requests so libcurl can keep the underlying TCP connection + TLS session
+ * alive. curl_easy_reset() between calls clears request-specific options
+ * without dropping the connection cache. */
 static CURL  *g_curl  = NULL;
-static CURL  *g_media_curl = NULL;  /* the media slot's own handle (async section) */
-static CURLM *g_multi = NULL;   /* defined fully in the async section below */
 
 /* -------------------------------------------------------------------------
  * Dynamic response buffer
  * ---------------------------------------------------------------------- */
-
-typedef struct {
-    char  *data;
-    size_t size;
-    size_t max;        /* 0 = no limit; else bigger bodies are cut off */
-    bool   too_big;
-} response_buf_t;
 
 static size_t write_callback(void *ptr, size_t size, size_t nmemb, void *userdata)
 {
@@ -175,19 +183,22 @@ static cJSON *http_put_json(const char *url, const char *json_body)
     return root;
 }
 
+#endif /* MATRIX_HAVE_SYNC_API */
+
 /* -------------------------------------------------------------------------
  * Public API
  * ---------------------------------------------------------------------- */
 
 void matrix_init(const char *homeserver_url, const char *access_token)
 {
+#ifdef MATRIX_HAVE_SYNC_API
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     if (!g_curl) g_curl = curl_easy_init();
-    if (!g_media_curl) g_media_curl = curl_easy_init();
-    if (!g_curl || !g_media_curl) {
+    if (!g_curl) {
         fprintf(stderr, "matrix_api: curl_easy_init failed\n");
     }
+#endif
 
     strncpy(g_homeserver, homeserver_url, sizeof(g_homeserver) - 1);
     g_homeserver[sizeof(g_homeserver) - 1] = '\0';
@@ -206,7 +217,7 @@ void matrix_init(const char *homeserver_url, const char *access_token)
 }
 
 /* Forward-declared so matrix_cleanup (defined above the async section)
- * can finalise the in-flight slot before tearing down g_multi/g_curl. */
+ * can finalise the in-flight slot before tearing down the transport. */
 static void async_finalize_in_flight(void);
 static void send_outbox_cancel_all(void);
 
@@ -220,24 +231,19 @@ void matrix_cleanup(void)
     send_outbox_cancel_all();
     async_finalize_in_flight();
 
-    if (g_multi) {
-        if (g_curl) curl_multi_remove_handle(g_multi, g_curl);
-        if (g_media_curl) curl_multi_remove_handle(g_multi, g_media_curl);
-        curl_multi_cleanup(g_multi);
-        g_multi = NULL;
-    }
+    matrix_http_cleanup();
+    g_async_ready = false;
+#ifdef MATRIX_HAVE_SYNC_API
     if (g_curl) {
         curl_easy_cleanup(g_curl);
         g_curl = NULL;
     }
-    if (g_media_curl) {
-        curl_easy_cleanup(g_media_curl);
-        g_media_curl = NULL;
-    }
     curl_global_cleanup();
+#endif
     g_initialized = 0;
 }
 
+#ifdef MATRIX_HAVE_SYNC_API
 cJSON *matrix_get_messages(const char *room_id, int limit)
 {
     if (!g_initialized) {
@@ -358,21 +364,23 @@ cJSON *matrix_whoami(void)
     snprintf(url, sizeof(url), "%s/_matrix/client/v3/account/whoami", g_homeserver);
     return http_get(url);
 }
+#endif /* MATRIX_HAVE_SYNC_API */
 
 /* ===========================================================================
  * Async dispatcher (Phase B)
  *
- * Single in-flight request at a time, driven by curl_multi. The LVGL thread
- * calls matrix_async_tick() periodically; the dispatcher transitions any
- * completed transfer through request_finish (which fires the callback) and
- * starts the next queued request.
+ * Single in-flight request at a time, on the transport's MATRIX_HTTP_MAIN
+ * channel (matrix_http.h). The LVGL thread calls matrix_async_tick()
+ * periodically; the dispatcher transitions any completed transfer through
+ * request_complete (which fires the callback) and starts the next queued
+ * request.
  *
  * Media downloads (photos) don't use that queue: one can take minutes on
  * a slow link, and /sync and the user's sends must keep flowing meanwhile.
- * They have one slot of their own (g_media, its own easy handle g_media_curl)
- * on the same curl_multi, so at most two transfers run at once: the main
- * queue's and a photo. Still one thread; the callbacks fire from
- * matrix_async_tick() as before.
+ * They have one slot of their own (g_media) on the MATRIX_HTTP_MEDIA
+ * channel, so at most two transfers run at once: the main queue's and a
+ * photo. Still one thread; the callbacks fire from matrix_async_tick() as
+ * before.
  * ======================================================================== */
 
 #define MATRIX_QUEUE_DEPTH 8
@@ -403,7 +411,6 @@ typedef struct {
     matrix_media_cb_t    media_cb;      /* the media slot: instead of cb */
     size_t               max_bytes;     /* the media slot: body limit */
     void                *userdata;
-    struct curl_slist   *headers;       /* lifetime: in-flight only */
 } async_request_t;
 
 /* Fire a main-queue slot's callback with no result (cancel, transport
@@ -413,7 +420,6 @@ static void request_fail(async_request_t *r, int status)
     if (r->cb) r->cb(NULL, status, r->userdata);
 }
 
-/* g_multi is declared at file scope above so matrix_cleanup can see it. */
 static async_request_t    g_queue[MATRIX_QUEUE_DEPTH];
 static int                g_queue_head = 0;
 static int                g_queue_tail = 0;
@@ -422,7 +428,7 @@ static int                g_in_flight  = -1;   /* index into g_queue */
 
 /* The media slot (see the section comment): in_use from
  * matrix_async_get_media until its callback; g_media_started once its
- * transfer is on g_multi. */
+ * transfer is on the MATRIX_HTTP_MEDIA channel. */
 static async_request_t    g_media;
 static bool               g_media_started = false;
 
@@ -545,7 +551,6 @@ static void request_release(int idx)
     async_request_t *r = &g_queue[idx];
     free(r->body);
     free(r->resp.data);
-    if (r->headers) curl_slist_free_all(r->headers);
     memset(r, 0, sizeof(*r));
     /* Compact the queue head if this was the head slot. */
     while (g_queue_size > 0 && !g_queue[g_queue_head].in_use) {
@@ -554,57 +559,21 @@ static void request_release(int idx)
     }
 }
 
-/* Set up easy handle `h` for request r and put it on g_multi. False when
- * that failed (r's callback not fired yet). */
-static bool request_add(CURL *h, async_request_t *r)
+/* Put request r on transport channel ch. False when that failed (r's
+ * callback not fired yet). */
+static bool request_add(matrix_http_channel_t ch, async_request_t *r)
 {
-    if (!h || !g_multi) return false;
-
-    curl_easy_reset(h);
-    r->headers = auth_headers();
-
-    curl_easy_setopt(h, CURLOPT_URL, r->url);
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, write_callback);
-    curl_easy_setopt(h, CURLOPT_WRITEDATA, &r->resp);
-    curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 2L);
-    /* 20s is intentional: the async dispatcher means a slow response no
-     * longer blocks the UI thread, so we want headroom for slow VPN or
-     * mobile links. Do not lower without restoring blocking-call protection. */
-    curl_easy_setopt(h, CURLOPT_TIMEOUT, 20L);
-    curl_easy_setopt(h, CURLOPT_TCP_KEEPALIVE, 1L);
-    curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);
-    if (r->type == REQ_TYPE_MEDIA) {
-        /* A photo can take longer than an API call: give up only when the
-         * transfer stalls (under 1 KB/s for 20 s) or after 5 minutes. */
-        curl_easy_setopt(h, CURLOPT_TIMEOUT, 300L);
-        curl_easy_setopt(h, CURLOPT_LOW_SPEED_LIMIT, 1024L);
-        curl_easy_setopt(h, CURLOPT_LOW_SPEED_TIME, 20L);
-        curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
-        r->resp.max = r->max_bytes;
-        if (r->max_bytes)
-            curl_easy_setopt(h, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)r->max_bytes);
-    }
-
-    if (r->method == REQ_METHOD_PUT) {
-        r->headers = curl_slist_append(r->headers, "Content-Type: application/json");
-        curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, "PUT");
-        curl_easy_setopt(h, CURLOPT_POSTFIELDS, r->body ? r->body : "");
-    }
-    curl_easy_setopt(h, CURLOPT_HTTPHEADER, r->headers);
-
-    CURLMcode mc = curl_multi_add_handle(g_multi, h);
-    if (mc != CURLM_OK) {
-        fprintf(stderr, "matrix_async: curl_multi_add_handle: %s\n",
-                curl_multi_strerror(mc));
-        return false;
-    }
-    return true;
+    if (!g_async_ready) return false;
+    matrix_http_method_t method = r->method == REQ_METHOD_PUT ? MATRIX_HTTP_PUT
+                                                              : MATRIX_HTTP_GET;
+    r->resp.max = r->type == REQ_TYPE_MEDIA ? r->max_bytes : 0;
+    return matrix_http_start(ch, method, r->url, g_token, r->body, &r->resp);
 }
 
 static void request_start(int idx)
 {
     async_request_t *r = &g_queue[idx];
-    if (!request_add(g_curl, r)) {
+    if (!request_add(MATRIX_HTTP_MAIN, r)) {
         request_fail(r, MATRIX_ERR_TRANSPORT);
         request_release(idx);
         return;
@@ -617,14 +586,13 @@ static void media_release(void)
 {
     free(g_media.body);
     free(g_media.resp.data);
-    if (g_media.headers) curl_slist_free_all(g_media.headers);
     memset(&g_media, 0, sizeof(g_media));
     g_media_started = false;
 }
 
 static void media_start(void)
 {
-    if (!request_add(g_media_curl, &g_media)) {
+    if (!request_add(MATRIX_HTTP_MEDIA, &g_media)) {
         matrix_media_cb_t cb = g_media.media_cb;
         void *ud = g_media.userdata;
         media_release();
@@ -637,21 +605,20 @@ static void media_start(void)
 /* The media transfer finished (or was cancelled): its callback, then the
  * slot is free. The slot is released before the callback so the callback
  * may start the next download. */
-static void media_complete(CURLcode result)
+static void media_complete(const matrix_http_result_t *res)
 {
     async_request_t *r = &g_media;
-    long http_code = 0;
-    if (g_media_curl) curl_easy_getinfo(g_media_curl, CURLINFO_RESPONSE_CODE, &http_code);
-    if (g_media_curl && g_multi) curl_multi_remove_handle(g_multi, g_media_curl);
+    long http_code = res->http_code;
 
     int st = MATRIX_OK;
     if (r->cancelled) st = MATRIX_ERR_CANCELLED;
-    else if (r->resp.too_big || result == CURLE_FILESIZE_EXCEEDED) st = MATRIX_ERR_TOO_LARGE;
-    else if (result != CURLE_OK) st = MATRIX_ERR_TRANSPORT;
+    else if (r->resp.too_big) st = MATRIX_ERR_TOO_LARGE;
+    else if (!res->transport_ok) st = MATRIX_ERR_TRANSPORT;
     else if (http_code != 200) st = MATRIX_ERR_HTTP;
     if (st != MATRIX_OK && st != MATRIX_ERR_CANCELLED)
         fprintf(stderr, "matrix_async: media %s -> %s (HTTP %ld)\n", r->url,
-                st == MATRIX_ERR_TOO_LARGE ? "too large" : curl_easy_strerror(result),
+                st == MATRIX_ERR_TOO_LARGE ? "too large"
+                : !res->transport_ok && res->err ? res->err : "error",
                 http_code);
 
     /* Take the body and the callback out, free the slot, then call. */
@@ -669,14 +636,12 @@ static void media_complete(CURLcode result)
     free(data);
 }
 
-/* Run the easy handle's response through cJSON parse + dispatch the
+/* Run the finished transfer's response through cJSON parse + dispatch the
  * type-specific shape to the callback. */
-static void request_complete(int idx, CURLcode result)
+static void request_complete(int idx, const matrix_http_result_t *res)
 {
     async_request_t *r = &g_queue[idx];
-    long http_code = 0;
-    if (g_curl) curl_easy_getinfo(g_curl, CURLINFO_RESPONSE_CODE, &http_code);
-    if (g_curl && g_multi) curl_multi_remove_handle(g_multi, g_curl);
+    long http_code = res->http_code;
     g_in_flight = -1;
     g_last_http_code = http_code;
 
@@ -685,8 +650,8 @@ static void request_complete(int idx, CURLcode result)
 
     if (r->cancelled) {
         status = MATRIX_ERR_CANCELLED;
-    } else if (result != CURLE_OK) {
-        fprintf(stderr, "matrix_async: %s -> %s\n", r->url, curl_easy_strerror(result));
+    } else if (!res->transport_ok) {
+        fprintf(stderr, "matrix_async: %s -> %s\n", r->url, res->err ? res->err : "error");
         status = MATRIX_ERR_TRANSPORT;
     } else if (http_code != 200) {
         fprintf(stderr, "matrix_async: %s -> HTTP %ld\n", r->url, http_code);
@@ -721,11 +686,8 @@ static void request_complete(int idx, CURLcode result)
 
 void matrix_async_init(void)
 {
-    if (g_multi) return;
-    g_multi = curl_multi_init();
-    if (!g_multi) {
-        fprintf(stderr, "matrix_async: curl_multi_init failed\n");
-    }
+    if (g_async_ready) return;
+    g_async_ready = matrix_http_init();
     memset(g_queue, 0, sizeof(g_queue));
     g_queue_head = g_queue_tail = g_queue_size = 0;
     g_in_flight  = -1;
@@ -738,23 +700,15 @@ void matrix_async_init(void)
 
 void matrix_async_tick(void)
 {
-    if (!g_multi) return;
+    if (!g_async_ready) return;
 
-    int still_running = 0;
-    curl_multi_perform(g_multi, &still_running);
-
-    /* Drain completed transfers. */
-    int n_msgs = 0;
-    CURLMsg *msg;
-    while ((msg = curl_multi_info_read(g_multi, &n_msgs)) != NULL) {
-        if (msg->msg != CURLMSG_DONE) continue;
-        CURLcode result = msg->data.result;
-        if (msg->easy_handle == g_media_curl) {
-            if (g_media_started) media_complete(result);
-        } else if (g_in_flight >= 0) {
-            request_complete(g_in_flight, result);
-        }
-    }
+    /* Finish the transfers that have. */
+    matrix_http_tick();
+    matrix_http_result_t res;
+    if (matrix_http_poll(MATRIX_HTTP_MEDIA, &res) && g_media_started)
+        media_complete(&res);
+    if (matrix_http_poll(MATRIX_HTTP_MAIN, &res) && g_in_flight >= 0)
+        request_complete(g_in_flight, &res);
 
     /* Start the next pending request, if any. */
     if (g_in_flight < 0) {
@@ -806,7 +760,7 @@ void matrix_async_cancel(int type)
             request_release(n);
         }
         /* In-flight: it'll be marked cancelled and finalised when the
-         * tick observes completion. We could curl_multi_remove_handle
+         * tick observes completion. We could abort the transfer
          * eagerly, but waiting one tick keeps cleanup logic in one place. */
     }
     if ((type == -1 || type == REQ_TYPE_MEDIA) && g_media.in_use) {
@@ -829,13 +783,15 @@ void matrix_async_cancel(int type)
 static void async_finalize_in_flight(void)
 {
     if (g_media_started) {
+        matrix_http_abort(MATRIX_HTTP_MEDIA);
         g_media.cancelled = true;
-        media_complete(CURLE_ABORTED_BY_CALLBACK);
+        const matrix_http_result_t aborted = { false, 0, "aborted" };
+        media_complete(&aborted);
     }
     if (g_in_flight < 0) return;
     int idx = g_in_flight;
     async_request_t *r = &g_queue[idx];
-    if (g_multi && g_curl) curl_multi_remove_handle(g_multi, g_curl);
+    matrix_http_abort(MATRIX_HTTP_MAIN);
     request_fail(r, MATRIX_ERR_CANCELLED);
     g_in_flight = -1;
     request_release(idx);
@@ -849,7 +805,7 @@ static int enqueue_request(req_type_t type, req_method_t method,
                            const char *url, const char *body,
                            matrix_async_cb_t cb, void *userdata)
 {
-    if (!g_multi) matrix_async_init();
+    if (!g_async_ready) matrix_async_init();
     if (strlen(url) >= sizeof(g_queue[0].url)) {
         fprintf(stderr, "matrix_async: url exceeds %zu bytes, dropping\n",
                 sizeof(g_queue[0].url));
@@ -881,7 +837,7 @@ static int try_enqueue_request(req_type_t type, req_method_t method,
                                const char *url, const char *body,
                                matrix_async_cb_t cb, void *userdata)
 {
-    if (!g_multi) matrix_async_init();
+    if (!g_async_ready) matrix_async_init();
     if (strlen(url) >= sizeof(g_queue[0].url)) {
         return -1;
     }
@@ -965,11 +921,11 @@ void matrix_async_outbox_resume(void)
 
 void matrix_async_sync(const char *since, matrix_async_cb_t cb, void *userdata)
 {
-    if (!g_initialized || !g_curl) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
+    if (!g_initialized) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
 
     char url[1024];
     if (since && since[0] != '\0') {
-        char *encoded = curl_easy_escape(g_curl, since, 0);
+        char *encoded = matrix_http_escape(since);
         if (!encoded) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
         snprintf(url, sizeof(url),
                  "%s/_matrix/client/v3/sync?since=%s&timeout=0"
@@ -977,7 +933,7 @@ void matrix_async_sync(const char *since, matrix_async_cb_t cb, void *userdata)
                  "\"state\":{\"types\":[]}},"
                  "\"presence\":{\"types\":[]}}",
                  g_homeserver, encoded);
-        curl_free(encoded);
+        matrix_http_free(encoded);
     } else {
         snprintf(url, sizeof(url),
                  "%s/_matrix/client/v3/sync?timeout=0"
@@ -992,22 +948,22 @@ void matrix_async_sync(const char *since, matrix_async_cb_t cb, void *userdata)
 void matrix_async_get_messages(const char *room_id, int limit,
                                matrix_async_cb_t cb, void *userdata)
 {
-    if (!g_initialized || !g_curl) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
+    if (!g_initialized) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
 
-    char *encoded = curl_easy_escape(g_curl, room_id, 0);
+    char *encoded = matrix_http_escape(room_id);
     if (!encoded) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
     char url[1024];
     snprintf(url, sizeof(url),
              "%s/_matrix/client/v3/rooms/%s/messages?dir=b&limit=%d",
              g_homeserver, encoded, limit);
-    curl_free(encoded);
+    matrix_http_free(encoded);
     enqueue_request(REQ_TYPE_GET_MESSAGES, REQ_METHOD_GET, url, NULL, cb, userdata);
 }
 
 void matrix_async_send_message(const char *room_id, const char *text,
                                matrix_async_cb_t cb, void *userdata)
 {
-    if (!g_initialized || !g_curl) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
+    if (!g_initialized) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
 
     /* Any prior backed-off entries get a fresh schedule because the user is
      * sending again — interpreted as "still want delivery". This must run even
@@ -1021,7 +977,7 @@ void matrix_async_send_message(const char *room_id, const char *text,
         return;
     }
 
-    char *encoded = curl_easy_escape(g_curl, room_id, 0);
+    char *encoded = matrix_http_escape(room_id);
     if (!encoded) { if (cb) cb(NULL, MATRIX_ERR_TRANSPORT, userdata); return; }
 
     char txn_id[64];
@@ -1032,7 +988,7 @@ void matrix_async_send_message(const char *room_id, const char *text,
     snprintf(url, sizeof(url),
              "%s/_matrix/client/v3/rooms/%s/send/m.room.message/%s",
              g_homeserver, encoded, txn_id);
-    curl_free(encoded);
+    matrix_http_free(encoded);
 
     cJSON *body = cJSON_CreateObject();
     cJSON_AddStringToObject(body, "msgtype", "m.text");
@@ -1112,8 +1068,8 @@ void matrix_async_get_media(const char *mxc, bool legacy, size_t max_bytes,
         if (cb) cb(NULL, 0, 0, MATRIX_ERR_REJECTED, userdata);
         return;
     }
-    if (!g_initialized || !g_curl) { if (cb) cb(NULL, 0, 0, MATRIX_ERR_TRANSPORT, userdata); return; }
-    if (!g_multi) matrix_async_init();
+    if (!g_initialized) { if (cb) cb(NULL, 0, 0, MATRIX_ERR_TRANSPORT, userdata); return; }
+    if (!g_async_ready) matrix_async_init();
 
     char url[1024];
     snprintf(url, sizeof(url), legacy ? "%s/_matrix/media/v3/download/%s/%s"

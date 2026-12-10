@@ -10,6 +10,8 @@ Chatbox is keyboard-only kiosk firmware, written in C with [LVGL](https://lvgl.i
 
 No mouse, no touch, no browser, no app store, no settings in the child's UI. Pictures first, big type, every key answers.
 
+**[Try it in your browser](https://vervas.github.io/open-chatbox/)**: the real firmware compiled to WebAssembly, with made-up contacts and a few songs (nothing you type leaves the page).
+
 | | |
 |---|---|
 | ![The app switcher: Music, Chat and Photos tiles](docs/screenshots/switcher-three-apps.png) | ![A chat with Greek and English messages and emoji](docs/screenshots/chat_screen.png) |
@@ -68,7 +70,7 @@ make test                       # headless UI/keyboard tests
 docker-compose run test         # every unit test + e2e against the mock Matrix server
 ```
 
-Dependencies and every build target (Raspberry Pi framebuffer, other Linux machines, desktop SDL2, Docker): [docs/building.md](docs/building.md).
+Dependencies and every build target (Raspberry Pi framebuffer, other Linux machines, desktop SDL2, Docker, a browser): [docs/building.md](docs/building.md). To run the firmware in a browser against your own homeserver: `make web`, then [docs/web.md](docs/web.md).
 
 ## Setting up a kiosk
 
@@ -103,6 +105,7 @@ Dependencies and every build target (Raspberry Pi framebuffer, other Linux machi
 | [docs/music.md](docs/music.md) | Music on the Pi: services, adding music, the on-device checklist, troubleshooting |
 | [docs/photos.md](docs/photos.md) | Photos: how chat photos are saved, the Photos app and its keys, memory, config |
 | [docs/keyboard.md](docs/keyboard.md) | The tested keyboard, Fn lock, Win lock, Delete |
+| [docs/web.md](docs/web.md) | The firmware in a browser (WebAssembly): build, `chatbox.conf` next to the page, CORS |
 | [docs/development.md](docs/development.md) | Tests, the mock server, the LVGL patch, profiling |
 | [docs/architecture.md](docs/architecture.md) | How the app is put together: shell, apps, async Matrix client, threading |
 | [docs/player-spec.md](docs/player-spec.md) | Music player and app shell spec (UX, keys, architecture decisions) |

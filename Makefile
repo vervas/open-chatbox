@@ -9,6 +9,8 @@
 #   make diff       — diff two most recent screenshots (or BEFORE=… AFTER=…)
 #   make avatar IN=photo.heic OUT=avatars/mom.png  — convert image to avatar PNG
 #   make fonts    — regenerate pi/src/font_*.c (needs npx + lv_font_conv)
+#   make web      — the browser build (WebAssembly, in Docker) → pi/build-web/out
+#   make web-serve — serve pi/build-web/out on http://localhost:$(WEB_PORT) (default 8080)
 #   make clean    — remove build artifacts
 #
 # Create a .env file with:
@@ -43,7 +45,7 @@ PI_CONFIG := pi-local/chatbox.conf
 -include .env
 export PI_HOST PI_USER
 
-.PHONY: build run run-pi pull-pi-config deploy test screenshot diff avatar fonts clean
+.PHONY: build run run-pi pull-pi-config deploy test screenshot diff avatar fonts web web-serve clean
 
 build:
 	# CHATBOX_PROFILE is not passed here — defaults to OFF on first cmake.
@@ -152,6 +154,29 @@ fonts:
 	$(FONT_CONV) --size 96 --font $(FONT_DIR)/MPLUSRounded1c-ExtraBold-latin-greek.ttf -r 0x30-0x39,0x2B \
 		-o pi/src/font_count_96.c
 	@echo "Fonts generated: pi/src/font_{chat,title}_{28,36,48}.c, font_icon_120.c, font_count_96.c"
+
+# The browser build (docs/web.md): the firmware in WebAssembly, Matrix over
+# the browser's fetch, configured by a chatbox.conf served next to it.
+# Builds in the `web` docker-compose service (emsdk) into pi/build-web/out.
+# The emsdk image's plain tag is amd64 only; ARM hosts get the -arm64 one.
+EMSDK_VERSION := 4.0.10
+ifneq ($(filter arm64 aarch64,$(ARCH)),)
+  EMSDK_TAG := $(EMSDK_VERSION)-arm64
+else
+  EMSDK_TAG := $(EMSDK_VERSION)
+endif
+WEB_OUT  := pi/build-web/out
+WEB_PORT ?= 8080
+
+web:
+	EMSDK_TAG=$(EMSDK_TAG) docker-compose build web
+	EMSDK_TAG=$(EMSDK_TAG) docker-compose run --rm web
+	@echo "Browser build: $(WEB_OUT). Put a chatbox.conf there (pi/web/chatbox.conf.example), then make web-serve"
+
+web-serve:
+	@test -f $(WEB_OUT)/index.html || { echo "ERROR: no $(WEB_OUT)/index.html: run make web first"; exit 1; }
+	@test -f $(WEB_OUT)/chatbox.conf || echo "NOTE: no $(WEB_OUT)/chatbox.conf yet: the page will ask for one"
+	python3 -m http.server $(WEB_PORT) --bind 127.0.0.1 --directory $(WEB_OUT)
 
 clean:
 	rm -rf $(BUILD_DIR)

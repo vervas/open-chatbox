@@ -1,0 +1,85 @@
+diff --git a/pi/CMakeLists.txt b/pi/CMakeLists.txt
+index e0d24ec..eb9388c 100644
+--- a/pi/CMakeLists.txt
++++ b/pi/CMakeLists.txt
+@@ -119,7 +119,8 @@ endif()
+ # browser's fetch in the web build.
+ # -------------------------------------------------------------------------
+ if(CHATBOX_BACKEND STREQUAL "WEB")
+-    set(MATRIX_HTTP_SOURCE src/matrix_http_fetch.c)
++    # demo/: the homeserver is in the page.
++    set(MATRIX_HTTP_SOURCE src/matrix_http_mock.c)
+     set(CURL_LIBRARIES "")
+ else()
+     find_package(PkgConfig REQUIRED)
+@@ -163,7 +164,9 @@ endif()
+ if(SQLITE3_FOUND)
+     set(MUSIC_LIBRARY_SOURCES src/library.c)
+ elseif(CHATBOX_BACKEND STREQUAL "WEB")
+-    set(MUSIC_LIBRARY_SOURCES src/library_stub.c)
++    # demo/: the real reader, over Emscripten's SQLite port and the
++    # library.db demo/build.sh makes with the real indexer.
++    set(MUSIC_LIBRARY_SOURCES src/library.c)
+ else()
+     set(MUSIC_LIBRARY_SOURCES src/library_stub.c)
+     message(WARNING "sqlite3 not found: chatbox is built with a stub music library "
+@@ -320,7 +323,10 @@ if(CHATBOX_BACKEND STREQUAL "WEB")
+         "Files packed into index.data (mounted at / in the browser)")
+     set(CHATBOX_WEB_SHELL "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html" CACHE FILEPATH
+         "The page around the canvas")
+-    target_sources(chatbox PRIVATE src/web_keys.c)
++    target_sources(chatbox PRIVATE src/web_keys.c src/demo_player.c)
++    target_compile_options(chatbox PRIVATE --use-port=sqlite3)
++    target_link_options(chatbox PRIVATE --use-port=sqlite3
++        -sEXPORTED_FUNCTIONS=_main,_demo_set_online,_demo_is_online)
+     set_target_properties(chatbox PROPERTIES
+         OUTPUT_NAME index
+         SUFFIX .html
+diff --git a/pi/src/main.c b/pi/src/main.c
+index 67271b8..f1e7973 100644
+--- a/pi/src/main.c
++++ b/pi/src/main.c
+@@ -36,6 +36,7 @@
+ #  include <sys/stat.h>
+ #  include <emscripten.h>
+ #  include "web_keys.h"
++#  include "demo_player.h"
+ /* What the page (pi/web/shell.html) writes into the browser's file system
+  * before main(): the config served next to index.html, its faces, and the
+  * packed emoji. */
+@@ -796,6 +797,12 @@ static void player_tick_cb(lv_timer_t *t)
+     (void)t;
+     player_tick();
+ }
++#else
++static void demo_player_tick_cb(lv_timer_t *t)
++{
++    (void)t;
++    demo_player_tick(lv_tick_get());
++}
+ #endif
+ 
+ static void library_poll_cb(lv_timer_t *t)
+@@ -1171,10 +1178,10 @@ int main(int argc, char *argv[])
+      * missing DB is fine: "No music yet" until it appears). */
+     {
+ #ifdef CHATBOX_NO_MPV_PLAYER
+-        /* No player: music shows the library (or "No music yet") and
+-         * plays nothing. */
++        /* demo/: the packed songs through the browser's <audio>. */
++        demo_player_init(g_cfg.music_volume_max, g_cfg.music_volume_default);
+         g_music_lib = library_open(g_cfg.music_db, g_cfg.music_art_dir);
+-        app_music_configure(g_music_lib, NULL);
++        app_music_configure(g_music_lib, &demo_player_ops);
+ #else
+         player_config_t pc;
+         memset(&pc, 0, sizeof(pc));
+@@ -1212,6 +1219,8 @@ int main(int argc, char *argv[])
+     /* Music: player I/O every ~16 ms, library generation every 2 s. */
+ #ifndef CHATBOX_NO_MPV_PLAYER
+     lv_timer_create(player_tick_cb, 16, NULL);
++#else
++    lv_timer_create(demo_player_tick_cb, 16, NULL);
+ #endif
+     lv_timer_create(library_poll_cb, MUSIC_LIBRARY_POLL_MS, NULL);
+ 

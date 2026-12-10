@@ -4,15 +4,27 @@ project(chatbox C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# Build backend option: SDL2 (default, for Docker/dev) or FB (for Raspberry Pi)
-set(CHATBOX_BACKEND "SDL2" CACHE STRING "Display backend: SDL2 or FB")
+# Build backend option: SDL2 (default, for Docker/dev) or FB (for Raspberry Pi).
+# Configured with Emscripten (emcmake, `make web`) it is always WEB: the
+# browser build, docs/web.md.
+set(CHATBOX_BACKEND "SDL2" CACHE STRING "Display backend: SDL2, FB or WEB (Emscripten)")
+if(EMSCRIPTEN)
+    set(CHATBOX_BACKEND "WEB" CACHE STRING "" FORCE)
+elseif(CHATBOX_BACKEND STREQUAL "WEB")
+    message(FATAL_ERROR "CHATBOX_BACKEND=WEB needs Emscripten: use `make web` (docs/web.md)")
+endif()
 
 # Profiling: adds main-loop watchdog, section timers, and enables LVGL
 # LV_USE_PERF_MONITOR / LV_USE_MEM_MONITOR overlays via lv_conf.h.
 option(CHATBOX_PROFILE "Enable on-device profiling instrumentation" OFF)
 # A bar along the bottom of every screen showing which keys do what
-# (docs/design.md). Off: apps get the full 800 px.
-option(CHATBOX_KEY_HINTS "Show the key-hint bar" OFF)
+# (docs/design.md). Off: apps get the full 800 px. On by default in the
+# browser build, where the kiosk's keys aren't in anyone's head yet.
+if(EMSCRIPTEN)
+    option(CHATBOX_KEY_HINTS "Show the key-hint bar" ON)
+else()
+    option(CHATBOX_KEY_HINTS "Show the key-hint bar" OFF)
+endif()
 if(CHATBOX_KEY_HINTS)
     add_compile_definitions(CHATBOX_KEY_HINTS)
 endif()
@@ -49,6 +61,9 @@ set(LV_CONF_INCLUDE_SIMPLE OFF CACHE BOOL "")
 set(LV_LVGL_H_INCLUDE_SIMPLE ON CACHE BOOL "")
 set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "")
 set(LV_CONF_BUILD_DISABLE_DEMOS ON CACHE BOOL "")
+if(EMSCRIPTEN)
+    set(LV_CONF_BUILD_DISABLE_THORVG_INTERNAL ON CACHE BOOL "")
+endif()
 
 add_subdirectory(lib/lvgl)
 add_subdirectory(lib/cJSON)
@@ -87,16 +102,31 @@ elseif(CHATBOX_BACKEND STREQUAL "FB")
     )
     # Pass the backend define to LVGL so lv_conf.h enables LV_USE_LINUX_FBDEV
     target_compile_definitions(lvgl PUBLIC CHATBOX_USE_FB)
+elseif(CHATBOX_BACKEND STREQUAL "WEB")
+    # The SDL backend on Emscripten's SDL2 port, plus the browser switches
+    # (main.c's header): the browser's main loop and keyboard, Matrix over
+    # fetch instead of curl, no mpv.
+    list(APPEND CHATBOX_BACKEND_DEFS
+        CHATBOX_USE_SDL CHATBOX_WEB CHATBOX_HTTP_FETCH CHATBOX_NO_MPV_PLAYER)
+    target_compile_definitions(lvgl PUBLIC CHATBOX_USE_SDL)
+    target_compile_options(lvgl PUBLIC -sUSE_SDL=2)
 else()
-    message(FATAL_ERROR "Unknown CHATBOX_BACKEND: ${CHATBOX_BACKEND}. Use SDL2 or FB.")
+    message(FATAL_ERROR "Unknown CHATBOX_BACKEND: ${CHATBOX_BACKEND}. Use SDL2, FB or WEB.")
 endif()
 
 # -------------------------------------------------------------------------
-# Find libcurl (used by matrix_api)
+# The Matrix dispatcher's transport (matrix_http.h): libcurl, or the
+# browser's fetch in the web build.
 # -------------------------------------------------------------------------
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(CURL REQUIRED libcurl)
-include_directories(${CURL_INCLUDE_DIRS})
+if(CHATBOX_BACKEND STREQUAL "WEB")
+    set(MATRIX_HTTP_SOURCE src/matrix_http_fetch.c)
+    set(CURL_LIBRARIES "")
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(CURL REQUIRED libcurl)
+    include_directories(${CURL_INCLUDE_DIRS})
+    set(MATRIX_HTTP_SOURCE src/matrix_http_curl.c)
+endif()
 
 # -------------------------------------------------------------------------
 # Include paths
@@ -113,8 +143,14 @@ include_directories(
 # still builds, with library_stub.c (music shows "No music yet"), and the
 # indexer and its tests are skipped.
 # -------------------------------------------------------------------------
-pkg_check_modules(SQLITE3 sqlite3)
-if(NOT SQLITE3_FOUND)
+if(CHATBOX_BACKEND STREQUAL "WEB")
+    # The browser build has no music files to index and no player: the
+    # stub library ("No music yet").
+    set(SQLITE3_FOUND FALSE)
+else()
+    pkg_check_modules(SQLITE3 sqlite3)
+endif()
+if(NOT SQLITE3_FOUND AND NOT CHATBOX_BACKEND STREQUAL "WEB")
     find_package(SQLite3 QUIET)
     if(SQLite3_FOUND)
         set(SQLITE3_FOUND TRUE)
@@ -126,6 +162,8 @@ endif()
 
 if(SQLITE3_FOUND)
     set(MUSIC_LIBRARY_SOURCES src/library.c)
+elseif(CHATBOX_BACKEND STREQUAL "WEB")
+    set(MUSIC_LIBRARY_SOURCES src/library_stub.c)
 else()
     set(MUSIC_LIBRARY_SOURCES src/library_stub.c)
     message(WARNING "sqlite3 not found: chatbox is built with a stub music library "
@@ -138,8 +176,15 @@ endif()
 # format never decodes (the UI shows its placeholder); photos are still
 # saved from chat.
 # -------------------------------------------------------------------------
-pkg_check_modules(JPEG libjpeg)
-pkg_check_modules(PNG libpng)
+if(CHATBOX_BACKEND STREQUAL "WEB")
+    # Emscripten's ports (-sUSE_LIBJPEG / -sUSE_LIBPNG, on the chatbox
+    # target below).
+    set(JPEG_FOUND TRUE)
+    set(PNG_FOUND TRUE)
+else()
+    pkg_check_modules(JPEG libjpeg)
+    pkg_check_modules(PNG libpng)
+endif()
 set(PHOTO_DECODE_DEFS "")
 set(PHOTO_DECODE_INCS "")
 set(PHOTO_DECODE_LIBDIRS "")
@@ -180,13 +225,16 @@ set(PHOTO_SOURCES
     src/app_photos.c
 )
 
-# Music UI + player, shared by chatbox and test_keyboard.
+# Music UI + player, shared by chatbox and test_keyboard. The web build has
+# no mpv (CHATBOX_NO_MPV_PLAYER).
 set(MUSIC_SOURCES
     src/ui_music.c
-    src/player.c
     src/text_nfc.c
     ${MUSIC_LIBRARY_SOURCES}
 )
+if(NOT CHATBOX_BACKEND STREQUAL "WEB")
+    list(APPEND MUSIC_SOURCES src/player.c)
+endif()
 
 # The shared look (ui_theme.h) and its fonts, for chatbox and test_keyboard.
 set(THEME_SOURCES
@@ -218,6 +266,7 @@ add_executable(chatbox
     src/config.c
     src/lang.c
     src/matrix_api.c
+    ${MATRIX_HTTP_SOURCE}
     src/msg_cache.c
     src/sync_merge.c
     src/ui_sidebar.c
@@ -260,6 +309,48 @@ if(SQLITE3_FOUND)
 endif()
 
 # -------------------------------------------------------------------------
+# The browser build (docs/web.md): chatbox becomes index.html + .js +
+# .wasm + .data, a static folder. pi/web/build.sh stages what index.data
+# packs (the emoji, the default face) into CHATBOX_WEB_STAGE; the page
+# (pi/web/shell.html) fetches chatbox.conf and the faces from next to
+# index.html before main(). No tests: they run on the native builds.
+# -------------------------------------------------------------------------
+if(CHATBOX_BACKEND STREQUAL "WEB")
+    set(CHATBOX_WEB_STAGE "${CMAKE_BINARY_DIR}/stage" CACHE PATH
+        "Files packed into index.data (mounted at / in the browser)")
+    set(CHATBOX_WEB_SHELL "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html" CACHE FILEPATH
+        "The page around the canvas")
+    target_sources(chatbox PRIVATE src/web_keys.c)
+    set_target_properties(chatbox PROPERTIES
+        OUTPUT_NAME index
+        SUFFIX .html
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out
+    )
+    target_compile_options(chatbox PRIVATE -sUSE_LIBJPEG=1 -sUSE_LIBPNG=1)
+    # Memory: LVGL's own heap is 16 MB (LV_MEM_SIZE, malloc'd once) with the
+    # image cache inside it; SDL's frame buffers, photos and the browser's
+    # file system (MEMFS) come on top. 64 MB to start, growable.
+    # FS + run dependencies: the page writes chatbox.conf and the faces
+    # before main().
+    target_link_options(chatbox PRIVATE
+        -sUSE_SDL=2
+        -sUSE_LIBJPEG=1
+        -sUSE_LIBPNG=1
+        -sFETCH=1
+        -sINITIAL_MEMORY=64MB
+        -sALLOW_MEMORY_GROWTH=1
+        -sSTACK_SIZE=1MB
+        -sENVIRONMENT=web
+        -sFORCE_FILESYSTEM=1
+        -sEXPORTED_RUNTIME_METHODS=FS,addRunDependency,removeRunDependency,ccall
+        --shell-file ${CHATBOX_WEB_SHELL}
+        --preload-file ${CHATBOX_WEB_STAGE}@/
+    )
+    set_property(TARGET chatbox APPEND PROPERTY LINK_DEPENDS ${CHATBOX_WEB_SHELL})
+    return()
+endif()
+
+# -------------------------------------------------------------------------
 # test_config binary
 # -------------------------------------------------------------------------
 add_executable(test_config
@@ -278,6 +369,7 @@ target_compile_options(test_config PRIVATE
 add_executable(test_api
     src/test_api.c
     src/matrix_api.c
+    src/matrix_http_curl.c
 )
 
 target_compile_options(test_api PRIVATE
@@ -296,6 +388,7 @@ target_link_libraries(test_api
 add_executable(test_async
     src/test_async.c
     src/matrix_api.c
+    src/matrix_http_curl.c
 )
 
 target_compile_options(test_async PRIVATE
@@ -351,6 +444,7 @@ add_executable(test_photos
     src/photo_decode.c
     src/photo_inbox.c
     src/matrix_api.c
+    src/matrix_http_curl.c
 )
 target_compile_definitions(test_photos PRIVATE CHATBOX_TESTING)
 target_compile_options(test_photos PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -487,6 +581,7 @@ add_executable(test_keyboard
     src/lang.c
     src/msg_cache.c
     src/matrix_api.c
+    src/matrix_http_curl.c
     src/ui_sidebar.c
     src/ui_chat.c
     src/display_sleep.c

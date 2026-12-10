@@ -27,8 +27,9 @@ At configure time CMake applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/p
 | Another Linux machine as the kiosk (e.g. an old laptop) | `FB` | same as the Pi | `cmake -DCHATBOX_BACKEND=FB` on that machine |
 | Desktop, macOS or Linux | `SDL2` (default) | an SDL2 window, the OS keyboard layout | `make build` |
 | Docker (Debian bookworm) | `SDL2` | headless (`SDL_VIDEODRIVER=dummy`) | `docker-compose run build` |
+| A browser (WebAssembly) | `WEB` | a canvas, the browser's keyboard; Matrix over `fetch` | `make web` (Emscripten in Docker): [web.md](web.md) |
 
-There is no cross-compile setup and no WebAssembly/Emscripten build: the Pi build runs on the Pi.
+There is no cross-compile setup: the Pi build runs on the Pi. The browser build is the one cross build, with Emscripten ([web.md](web.md)).
 
 ## Dependencies
 
