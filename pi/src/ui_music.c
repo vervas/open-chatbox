@@ -2051,8 +2051,8 @@ void ui_music_on_hide(void)
 
 /* ---- The real player ----------------------------------------------------- */
 
-/* The web demo (pi/web) has no mpv: it builds without player.c and passes
- * its own ops (demo_player.c). */
+/* A build without mpv (CHATBOX_NO_MPV_PLAYER: the browser build) leaves
+ * out player.c, and with it this table; it passes its own ops, or none. */
 #ifndef CHATBOX_NO_MPV_PLAYER
 const music_player_ops_t music_player_real_ops = {
     .set_callbacks = player_set_callbacks,

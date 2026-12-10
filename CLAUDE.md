@@ -2,7 +2,7 @@
 
 Matrix messaging, music and photos kiosk for kids. C / LVGL on a Raspberry Pi (framebuffer), talks to a Matrix homeserver (Synapse behind a TLS reverse proxy). SDL2 build for desktop dev.
 
-The README is the front page; the details live in `docs/` (building.md · configuration.md · pi.md: setup, deploy, ops · homeserver.md · music.md · photos.md · keyboard.md · development.md · architecture.md · player-spec.md · design.md). This file documents what's not obvious from reading code or those docs.
+The README is the front page; the details live in `docs/` (building.md · configuration.md · web.md: the browser build · pi.md: setup, deploy, ops · homeserver.md · music.md · photos.md · keyboard.md · development.md · architecture.md · player-spec.md · design.md). This file documents what's not obvious from reading code or those docs.
 
 ## Layout cheat sheet
 
@@ -22,7 +22,8 @@ The README is the front page; the details live in `docs/` (building.md · config
 - `pi/src/switcher.{c,h}` — full-screen app switcher overlay (Music, Chat, Photos tiles: square for two apps, upright 360×520 for three; fly-in/zoom/shake animations)
 - `pi/src/ui_xmas.{c,h}` — Home's Christmas look: on 1-24 December (local time, every year, no config), decided at every `switcher_open()` (`ui_xmas_open`) so the kiosk needs no restart and outside the window Home is exactly the plain one (no objects, no timer). Page colour, a snow cap per tile (child of the tile, behind the Now tag, hidden for the zoom), drift, string of lights, two canes, red focus shadow, and ~19 snowflakes/dots falling behind everything on one 40 ms `lv_timer` that runs only while the switcher is open. Pictures are drawn at runtime by a small scanline rasteriser into ARGB8888 `lv_image_dsc_t` buffers (no asset files). `CHATBOX_XMAS=1` in the environment shows it out of season, `=0` keeps it off (read at every open). Tests: `ui_xmas_test_override()` (off for every group but 35), snapshot `switcher-xmas.png`
 - `pi/src/key_filter.{c,h}` — one-shot key filter (450 ms window, player spec D2)
-- `pi/src/matrix_api.{c,h}` — sync HTTP + async dispatcher (curl_multi)
+- `pi/src/matrix_api.{c,h}` — sync HTTP + async dispatcher; its bytes move through `matrix_http.h` (two channels: the main queue, media): `matrix_http_curl.c` (curl_multi) everywhere but the browser, `matrix_http_fetch.c` (emscripten_fetch) there
+- `pi/web/` + `web_keys.{c,h}` — the browser build (`make web`, docs/web.md): `CHATBOX_BACKEND=WEB` under Emscripten turns on `CHATBOX_WEB` (browser main loop, config/faces/emoji from `/web`, written by `pi/web/shell.html` from the files served next to the page), `CHATBOX_HTTP_FETCH` and `CHATBOX_NO_MPV_PLAYER`. The public demo is NOT in the firmware: `demo/` patches a copy of the tree in the Pages workflow
 - `pi/src/ui_chat.{c,h}` — chat panel, bubbles (text, and photo bubbles for `m.image`, decoded one per tick within an 8 MB budget: on-screen and newest first, the rest give their picture back), emoji picker, input bar
 - `pi/src/ui_sidebar.{c,h}` — the contacts' shelf beside the open chat (`ui_sidebar_open` is the one way to open a contact's chat: the row, booting into the first)
 - `pi/src/text_nfc.{c,h}` — composes decomposed (NFD) text just before display (chat bubbles, every name `library.c` returns); LVGL can't stack combining marks. Data stays raw (DB, paths, Matrix)

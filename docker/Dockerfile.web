@@ -1,0 +1,10 @@
+# The browser build's image (pi/web/build.sh, `make web`): Emscripten,
+# with the ports the build uses fetched and built once, into the image.
+# EMSDK_TAG: the Makefile picks the -arm64 variant on ARM hosts (the plain
+# tag is amd64 only).
+ARG EMSDK_TAG=4.0.10
+FROM emscripten/emsdk:${EMSDK_TAG}
+
+RUN embuilder build sdl2 libjpeg libpng
+
+WORKDIR /app

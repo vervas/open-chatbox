@@ -3,6 +3,7 @@ pi/build/
 pi/build-native/
 pi/build-mac/
 pi/build-docker/
+pi/build-web/
 *.o
 *.a
 
@@ -33,3 +34,6 @@ avatars/
 
 # Config pulled from the Pi for local runs
 pi-local/
+
+# The browser build's default face (pi/web) is committed
+!/pi/web/avatars/
