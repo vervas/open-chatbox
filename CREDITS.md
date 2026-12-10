@@ -1,4 +1,4 @@
-# Chatbox web demo — credits
+# Chatbox demo — credits
 
 ## Music
 
@@ -22,14 +22,16 @@ three albums invented for this demo ("Silly Songs", "Sunny Afternoon",
 
 ## Art
 
-- Album covers (`pi/web/music/**/cover.png`) and faces (`pi/web/faces/`):
-  drawn from shapes by `pi/web/make_art.py` for this demo. Cover titles use
+- Album covers (`demo/music/**/cover.png`), faces (`demo/faces/`) and
+  Dad's boat photo (`demo/media/boat.png`): drawn from shapes by
+  `demo/make_art.py` for this demo. Cover titles use
   M PLUS Rounded 1c (SIL Open Font License, `pi/fonts/`).
 - Emoji: the kiosk's own set, `pi/src/assets/emoji/`.
 
 ## Software
 
-LVGL 9.2 (MIT), SQLite (public domain), SDL2 (zlib), Emscripten (MIT /
+LVGL 9.2 (MIT), SQLite (public domain), SDL2 (zlib), libpng (libpng
+licence), libjpeg (IJG), Emscripten (MIT /
 University of Illinois NCSA). Fonts: Didact Gothic and M PLUS Rounded 1c
 (SIL OFL), DejaVu Sans (Bitstream Vera licence).
 
