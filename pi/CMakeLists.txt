@@ -218,6 +218,7 @@ add_executable(chatbox
     src/config.c
     src/lang.c
     src/matrix_api.c
+    src/matrix_http_curl.c
     src/msg_cache.c
     src/sync_merge.c
     src/ui_sidebar.c
@@ -278,6 +279,7 @@ target_compile_options(test_config PRIVATE
 add_executable(test_api
     src/test_api.c
     src/matrix_api.c
+    src/matrix_http_curl.c
 )
 
 target_compile_options(test_api PRIVATE
@@ -296,6 +298,7 @@ target_link_libraries(test_api
 add_executable(test_async
     src/test_async.c
     src/matrix_api.c
+    src/matrix_http_curl.c
 )
 
 target_compile_options(test_async PRIVATE
@@ -351,6 +354,7 @@ add_executable(test_photos
     src/photo_decode.c
     src/photo_inbox.c
     src/matrix_api.c
+    src/matrix_http_curl.c
 )
 target_compile_definitions(test_photos PRIVATE CHATBOX_TESTING)
 target_compile_options(test_photos PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -487,6 +491,7 @@ add_executable(test_keyboard
     src/lang.c
     src/msg_cache.c
     src/matrix_api.c
+    src/matrix_http_curl.c
     src/ui_sidebar.c
     src/ui_chat.c
     src/display_sleep.c
