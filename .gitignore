@@ -37,3 +37,4 @@ pi-local/
 
 # The browser build's default face (pi/web) is committed
 !/pi/web/avatars/
+/demo-out/

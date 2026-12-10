@@ -55,3 +55,23 @@ jobs:
           done || true
 
           exit "${EXIT_CODE:-1}"
+
+  # The browser build (docs/web.md): the firmware's own WEB target.
+  web:
+    runs-on: ubuntu-latest
+    container: emscripten/emsdk:4.0.10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # The checkout belongs to another user than the container's root: let
+      # git (the LVGL patch hook's git apply) work in it.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory '*'
+
+      - name: Build
+        run: pi/web/build.sh
+
+      - name: Check the output
+        run: ls -la pi/build-web/out && test -s pi/build-web/out/index.wasm

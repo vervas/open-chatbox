@@ -51,6 +51,7 @@ if [ "$EMOJI" = all ]; then
 else
     grep -o '"[0-9a-f]\{4,5\}"' "$PI/src/emoji_pages.inc" | tr -d '"' | sort -u |
         while read -r cp; do cp "$PI/src/assets/emoji/$cp.png" "$STAGE/web/emoji/"; done
+    cp "$PI"/src/assets/emoji/button-*.png "$STAGE/web/emoji/"   # the chat's emoji button
 fi
 cp "$PI/web/avatars/default.png" "$STAGE/web/avatars/"
 for dir in "${PACK[@]+"${PACK[@]}"}"; do
