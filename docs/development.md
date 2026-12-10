@@ -80,7 +80,7 @@ There is no automated test on real hardware. For that, use a strict `curl` from 
 | `/_test/media_v1?enabled=0\|1` | POST | pretend to be a server without authenticated media |
 | `/_test/media_downloads` | GET | which endpoint served each download |
 
-Sent messages show up in later `/sync` responses for the same room, with `unsigned.transaction_id` (as Synapse returns it to the sending device).
+Sent messages show up in later `/sync` responses for the same room, with `unsigned.transaction_id` (as Synapse returns it to the sending device). Every answer carries Synapse's CORS headers, and Flask answers the `OPTIONS` preflight, so the browser build ([web.md](web.md)) can call it from a page on another port.
 
 ```bash
 docker-compose up -d mock

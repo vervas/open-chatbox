@@ -48,3 +48,15 @@ services:
       - CHATBOX_MPV_SOCKET=/tmp/chatbox-mpv.sock
     depends_on:
       - mock
+
+  # The browser build (docs/web.md): Emscripten, into pi/build-web/out.
+  # `make web` sets EMSDK_TAG for the host's architecture.
+  web:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.web
+      args:
+        EMSDK_TAG: ${EMSDK_TAG:-4.0.10}
+    volumes:
+      - .:/app
+    command: bash /app/pi/web/build.sh

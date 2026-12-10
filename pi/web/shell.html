@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Chatbox</title>
+<link rel="icon" href="data:,">
+<!-- The browser build of the chatbox firmware (docs/web.md). It reads
+     chatbox.conf, and avatars/<name>.png for its contacts, from the folder
+     this page is served from. -->
+<style>
+  :root {
+    --bg: #f3efe6; --panel: #ffffff; --ink: #1f2440; --ink-2: #5a6283;
+    --line: #ddd6c6; --kbd: #fbf8f1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17192a; --panel: #20233a; --ink: #eceaf4; --ink-2: #a3a8c3;
+      --line: #34385a; --kbd: #2a2e4a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1312px; margin: 0 auto; padding: 16px; }
+  .screen { position: relative; background: #000; border-radius: 14px; overflow: hidden;
+    border: 8px solid #222; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
+  canvas#canvas { display: block; width: 100%; aspect-ratio: 1280 / 800; height: auto;
+    outline: none; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 18px; background: #1b2440; text-align: center; padding: 16px;
+    white-space: pre-line; }
+  #status.hidden { display: none; }
+  section.keys { background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 16px; margin-top: 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 24px; }
+  .grid div { display: flex; gap: 8px; align-items: baseline; }
+  kbd { font: 12px/1 ui-monospace, Menlo, monospace; background: var(--kbd); border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; padding: 3px 6px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <div class="screen">
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="status">Loading…</div>
+  </div>
+
+  <section class="keys">
+    <h2>Keys (the kiosk has a keyboard, no mouse)</h2>
+    <div class="grid">
+      <div><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> <span>move around</span></div>
+      <div><kbd>Enter</kbd> <span>open, send</span></div>
+      <div><kbd>Tab</kbd> <span>next contact (in a chat)</span></div>
+      <div><kbd>Esc</kbd> <span>back, then the app switcher</span></div>
+      <div><kbd>F2</kbd> or <kbd>\</kbd> <span>emoji (the kiosk's Windows key)</span></div>
+      <div><kbd>PgUp</kbd><kbd>PgDn</kbd> <span>scroll the messages, emoji pages</span></div>
+      <div><kbd>Ctrl</kbd> <span>next typing language (contacts with several)</span></div>
+      <div><kbd>Delete</kbd> <span>delete a photo (Photos)</span></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Before main(): chatbox.conf, and a face per contact.N.avatar (plus
+  // default.png, if there is one), fetched from this page's folder into
+  // the browser's file system at /web, where main.c reads them.
+  var statusEl = document.getElementById('status');
+  function showStatus(t) { statusEl.textContent = t; statusEl.classList.remove('hidden'); }
+
+  // Keys the browser would act on (scroll, move focus). Space is left
+  // alone: SDL types it from the keypress that preventDefault would cancel.
+  var NAV_KEYS = { Tab: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1,
+                   PageUp: 1, PageDown: 1, Backspace: 1, F2: 1, Home: 1, End: 1 };
+  window.addEventListener('keydown', function (e) {
+    if (NAV_KEYS[e.key]) e.preventDefault();
+  }, true);
+  window.addEventListener('keypress', function (e) {
+    if (e.key === ' ') e.preventDefault();
+  }, true);
+
+  function fetchBytes(url) {
+    return fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error(url + ': HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (b) { return new Uint8Array(b); });
+  }
+
+  function loadConfig(FS) {
+    return fetchBytes('chatbox.conf').then(function (conf) {
+      try { FS.mkdirTree('/web/avatars'); } catch (e) { /* already there */ }
+      FS.writeFile('/web/chatbox.conf', conf);
+      var names = { 'default': 1 };
+      new TextDecoder().decode(conf).split(/\r?\n/).forEach(function (line) {
+        var m = line.match(/^\s*contact\.\d+\.avatar\s*=\s*([A-Za-z0-9_-]+)\s*$/);
+        if (m) names[m[1]] = 1;
+      });
+      return Promise.all(Object.keys(names).map(function (name) {
+        return fetchBytes('avatars/' + name + '.png').then(function (png) {
+          FS.writeFile('/web/avatars/' + name + '.png', png);
+        }, function () { /* none: the default face */ });
+      }));
+    });
+  }
+
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.warn(t); },
+    setStatus: function (t) {
+      if (!t) return;
+      var m = t.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+      showStatus(m ? 'Loading… ' + Math.round(100 * m[1] / m[2]) + '%' : t);
+    },
+    preRun: [function () {
+      Module.addRunDependency('chatbox.conf');
+      loadConfig(Module.FS).then(function () {
+        Module.removeRunDependency('chatbox.conf');
+      }, function (err) {
+        console.warn(err);
+        showStatus('No chatbox.conf next to this page.\n' +
+                   'Put one there (homeserver_url, access_token, [contacts]) and reload.');
+      });
+    }],
+    onChatboxReady: function () { statusEl.classList.add('hidden'); },
+    onAbort: function (what) { showStatus('Chatbox stopped: ' + what); }
+  };
+  window.onerror = function (msg) { showStatus('Something went wrong: ' + msg); };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

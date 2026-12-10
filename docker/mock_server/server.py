@@ -70,6 +70,19 @@ MOCK_MESSAGES = {
 }
 
 
+# CORS, as Synapse sends it for the client API (the browser build calls
+# from another origin, docs/web.md). Flask answers the OPTIONS preflight
+# itself, before check_auth; this adds the headers to it and to every
+# other answer.
+@app.after_request
+def cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, HEAD, POST, PUT, DELETE, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = \
+        "X-Requested-With, Content-Type, Authorization, Date"
+    return resp
+
+
 def check_auth():
     """Validate Bearer token. Returns 401 if wrong."""
     auth = request.headers.get("Authorization", "")
