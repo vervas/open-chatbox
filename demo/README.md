@@ -6,11 +6,11 @@
 
 | File | What it is |
 |---|---|
-| `src/matrix_http_mock.c` | The homeserver, in the page: implements `pi/src/matrix_http.h`, so everything above it (the dispatcher, the outbox and its retries, `/sync`, the chat UI) is the real firmware. Answers whoami, `/sync`, sends (echoed, then the contact replies after a moment) and the media download of Dad's photo. The page's Wi-Fi switch (`demo_set_online`) makes every request fail as a transport error |
+| `src/matrix_http_mock.c` | The homeserver, in the page: implements `pi/src/matrix_http.h`, so everything above it (the dispatcher, the outbox and its retries, `/sync`, the chat UI) is the real firmware. Answers whoami, `/sync`, sends (echoed, then the contact replies after a moment) and the media download of Dad's photo. |
 | `src/demo_player.{c,h}` | The music player: `player.h` semantics over the browser's `<audio>` |
 | `firmware.patch` | The wiring, against `pi/CMakeLists.txt` and `pi/src/main.c`: the mock instead of `matrix_http_fetch.c`, the real library reader over Emscripten's SQLite port instead of the stub, the demo player in `main.c` |
 | `chatbox.conf`, `faces/`, `media/`, `music/` | Packed into the page: the config (read by the real `config.c`), faces, the photo, the songs (indexed at build time by the real `chatbox-indexer`) |
-| `shell.html` | The page around the canvas: intro, Wi-Fi switch, keys, credits |
+| `shell.html` | The page around the canvas: notes, credits |
 | `make_art.py` | Draws the faces, covers and photo (Pillow); outputs are checked in |
 | `CREDITS.md` | Music (Kevin MacLeod, CC BY 3.0) and art |
 
