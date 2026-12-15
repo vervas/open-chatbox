@@ -2051,6 +2051,9 @@ void ui_music_on_hide(void)
 
 /* ---- The real player ----------------------------------------------------- */
 
+/* A build without mpv (CHATBOX_NO_MPV_PLAYER: the browser build) leaves
+ * out player.c, and with it this table; it passes its own ops, or none. */
+#ifndef CHATBOX_NO_MPV_PLAYER
 const music_player_ops_t music_player_real_ops = {
     .set_callbacks = player_set_callbacks,
     .play_queue    = player_play_queue,
@@ -2069,6 +2072,7 @@ const music_player_ops_t music_player_real_ops = {
     .volume        = player_volume,
     .volume_max    = player_volume_max,
 };
+#endif
 
 /* ---- Test hooks ---------------------------------------------------------- */
 

@@ -4,6 +4,16 @@
  * Supports two backends selected at compile time:
  *   CHATBOX_USE_SDL  — SDL2 window (Docker/dev)
  *   CHATBOX_USE_FB   — Linux framebuffer (Raspberry Pi)
+ *
+ * The browser build (docs/web.md) is the SDL backend under Emscripten,
+ * with three more switches (pi/CMakeLists.txt sets them all for it):
+ *   CHATBOX_WEB            the browser owns the main loop; the page puts
+ *                          chatbox.conf, the faces and the emoji in the
+ *                          browser's file system under /web before main();
+ *                          the browser keyboard goes through web_keys.c
+ *   CHATBOX_HTTP_FETCH     Matrix over emscripten_fetch (matrix_http.h)
+ *   CHATBOX_NO_MPV_PLAYER  no music player: music shows its library, or
+ *                          "No music yet", and plays nothing
  */
 
 #include <stdio.h>
@@ -19,6 +29,19 @@
 #  include "src/drivers/sdl/lv_sdl_keyboard.h"
 #  include "src/drivers/sdl/lv_sdl_mouse.h"
 #  include LV_SDL_INCLUDE_PATH
+#endif
+
+#ifdef CHATBOX_WEB
+#  include <errno.h>
+#  include <sys/stat.h>
+#  include <emscripten.h>
+#  include "web_keys.h"
+/* What the page (pi/web/shell.html) writes into the browser's file system
+ * before main(): the config served next to index.html, its faces, and the
+ * packed emoji. */
+#  define WEB_CONFIG     "/web/chatbox.conf"
+#  define WEB_EMOJI_DIR  "/web/emoji"
+#  define WEB_AVATAR_DIR "/web/avatars"
 #endif
 
 #ifdef CHATBOX_USE_FB
@@ -291,6 +314,9 @@ static void kb_hotplug_cb(lv_timer_t *timer)
     }
     PROF_LOG(t0, "kb_hotplug_cb (rescan)");
 }
+#elif defined(CHATBOX_WEB)
+/* The browser types with the OS layout; web_keys maps Greek letters. */
+static void kb_set_layout(const char *layout) { web_keys_set_layout(layout); }
 #else
 /* SDL: typing goes through the OS keyboard layout */
 static void kb_set_layout(const char *layout) { (void)layout; }
@@ -763,12 +789,14 @@ static void async_tick_cb(lv_timer_t *t)
     matrix_async_tick();
 }
 
+#ifndef CHATBOX_NO_MPV_PLAYER
 /* mpv supervision + IPC (never blocks); player callbacks fire from here. */
 static void player_tick_cb(lv_timer_t *t)
 {
     (void)t;
     player_tick();
 }
+#endif
 
 static void library_poll_cb(lv_timer_t *t)
 {
@@ -894,7 +922,9 @@ static void sigterm_handler(int sig)
     (void)sig;
     /* Graceful shutdown: cleanup LVGL and Matrix client, then exit */
     display_sleep_deinit();
+#ifndef CHATBOX_NO_MPV_PLAYER
     player_deinit();        /* don't leave mpv playing on its own */
+#endif
     lv_deinit();
     matrix_cleanup();
 #ifdef CHATBOX_USE_FB
@@ -993,6 +1023,31 @@ static int sdl_key_watch(void *userdata, SDL_Event *e)
 }
 #endif
 
+#ifdef CHATBOX_WEB
+/* One pass of the loop. The browser calls it, on a timer rather than on
+ * animation frames, so a hidden tab keeps syncing and sending (throttled
+ * to about once a second). */
+static void web_main_loop(void)
+{
+    lv_timer_handler();
+}
+
+/* mkdir -p: the browser's file system starts with almost nothing, and the
+ * photo inbox only creates the last level of photos_dir. */
+static void web_mkdirs(const char *path)
+{
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%s", path);
+    for (char *p = buf + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = '\0';
+        if (mkdir(buf, 0775) != 0 && errno != EEXIST) return;
+        *p = '/';
+    }
+    mkdir(buf, 0775);
+}
+#endif
+
 /* -------------------------------------------------------------------------
  * main
  * ---------------------------------------------------------------------- */
@@ -1004,7 +1059,11 @@ int main(int argc, char *argv[])
     signal(SIGTERM, sigterm_handler);
 
     /* Parse config file */
+#ifdef CHATBOX_WEB
+    const char *cfg_path = (argc > 1) ? argv[1] : WEB_CONFIG;
+#else
     const char *cfg_path = (argc > 1) ? argv[1] : "/etc/chatbox.conf";
+#endif
     if (config_parse(cfg_path, &g_cfg) != 0) {
         fprintf(stderr, "Failed to parse config: %s\n", cfg_path);
         return 1;
@@ -1038,6 +1097,9 @@ int main(int argc, char *argv[])
     }
     lv_sdl_window_set_title(disp, "Chatbox");
     lv_indev_t *kb_indev = lv_sdl_keyboard_create();
+#ifdef CHATBOX_WEB
+    web_keys_attach(kb_indev);              /* before the shell's hook */
+#endif
     shell_attach_keyboard(kb_indev);
     /* Its release edges are fake: real key-ups come from the watch. */
     shell_keyboard_use_external_release(kb_indev, true);
@@ -1093,7 +1155,10 @@ int main(int argc, char *argv[])
     (void)disp;
 
     /* Init emoji image font (use local assets for SDL2 dev, Pi path for FB) */
-#ifdef CHATBOX_USE_SDL
+#if defined(CHATBOX_WEB)
+    emoji_font_init(WEB_EMOJI_DIR);
+    avatar_init(WEB_AVATAR_DIR);
+#elif defined(CHATBOX_USE_SDL)
     emoji_font_init("pi/src/assets/emoji");
     avatar_init("avatars");
 #else
@@ -1105,6 +1170,12 @@ int main(int argc, char *argv[])
      * from $CHATBOX_MPV_SOCKET or the default) and the library reader (a
      * missing DB is fine: "No music yet" until it appears). */
     {
+#ifdef CHATBOX_NO_MPV_PLAYER
+        /* No player: music shows the library (or "No music yet") and
+         * plays nothing. */
+        g_music_lib = library_open(g_cfg.music_db, g_cfg.music_art_dir);
+        app_music_configure(g_music_lib, NULL);
+#else
         player_config_t pc;
         memset(&pc, 0, sizeof(pc));
         pc.volume_max     = g_cfg.music_volume_max;
@@ -1112,10 +1183,14 @@ int main(int argc, char *argv[])
         player_init(&pc);
         g_music_lib = library_open(g_cfg.music_db, g_cfg.music_art_dir);
         app_music_configure(g_music_lib, &music_player_real_ops);
+#endif
     }
 
     /* Photos: the folder (created by the inbox if missing) and the inbox
      * that fills it from chat. */
+#ifdef CHATBOX_WEB
+    web_mkdirs(g_cfg.photos_dir);
+#endif
     photo_inbox_init(g_cfg.photos_dir, on_photo_done, NULL);
     g_photo_lib = photo_lib_open(g_cfg.photos_dir);
     app_photos_configure(g_photo_lib);
@@ -1129,12 +1204,15 @@ int main(int argc, char *argv[])
     display_sleep_set_lock_override(app_photos_viewer_showing,
                                     g_cfg.sleep_photo_viewer_mins * 60);
 
-    /* Async dispatcher tick — drives curl_multi every ~16 ms so HTTP
-     * requests run without blocking the LVGL main thread. */
+    /* Async dispatcher tick — drives the transport (curl_multi, or the
+     * browser's fetch) every ~16 ms so HTTP requests run without blocking
+     * the LVGL main thread. */
     lv_timer_create(async_tick_cb, 16, NULL);
 
     /* Music: player I/O every ~16 ms, library generation every 2 s. */
+#ifndef CHATBOX_NO_MPV_PLAYER
     lv_timer_create(player_tick_cb, 16, NULL);
+#endif
     lv_timer_create(library_poll_cb, MUSIC_LIBRARY_POLL_MS, NULL);
 
     /* Photos: the folder every 2 s, chat downloads a few times a second. */
@@ -1144,6 +1222,14 @@ int main(int argc, char *argv[])
     /* The one poll timer: whoami retries, the initial sync, then
      * incremental syncs every POLL_PERIOD_MS, whatever chat is open. */
     g_poll_timer = lv_timer_create(poll_timer_cb, POLL_PERIOD_MS, NULL);
+
+#ifdef CHATBOX_WEB
+    /* The browser owns the loop: main() returns, the state stays. */
+    EM_ASM({ if (Module.onChatboxReady) Module.onChatboxReady(); });
+    emscripten_set_main_loop(web_main_loop, 0, 0);
+    emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, 10);
+    return 0;
+#endif
 
     /* Main loop */
     while (g_running) {
@@ -1164,7 +1250,9 @@ int main(int argc, char *argv[])
     panel_cache_clear_all();
     msg_cache_clear_all();
     matrix_cleanup();
+#ifndef CHATBOX_NO_MPV_PLAYER
     player_deinit();
+#endif
     lv_deinit();
     app_music_configure(NULL, NULL);
     library_close(g_music_lib);

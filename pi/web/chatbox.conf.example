@@ -1,0 +1,17 @@
+# chatbox.conf for the browser build (docs/web.md). Serve it next to
+# index.html; the page reads it at start. Same format as the kiosk's
+# /etc/chatbox.conf (docs/configuration.md).
+#
+# Anyone who can load the page can read this file and its access token:
+# serve it only where only you can reach it, and use a token you can
+# revoke (a separate login, docs/web.md#which-matrix-account).
+
+# The homeserver must answer the browser's CORS requests (Synapse does).
+homeserver_url = https://matrix.example.org
+access_token = REPLACE_WITH_ACCESS_TOKEN
+
+[contacts]
+contact.1.name = Mum
+contact.1.room_id = !REPLACE_WITH_ROOM_ID:matrix.example.org
+# Face: avatars/mum.png next to index.html (128x128 PNG, `make avatar`).
+contact.1.avatar = mum

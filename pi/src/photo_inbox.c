@@ -259,10 +259,10 @@ photo_status_t photo_inbox_save(const char *event_id, int64_t ts_ms,
     }
     bool ok = off == len && fsync(fd) == 0;
     if (ok && ts_ms > 0) {
-        struct timeval tv[2];
-        tv[0].tv_sec = tv[1].tv_sec = (time_t)(ts_ms / 1000);
-        tv[0].tv_usec = tv[1].tv_usec = (suseconds_t)((ts_ms % 1000) * 1000);
-        futimes(fd, tv);
+        struct timespec ts[2];
+        ts[0].tv_sec  = ts[1].tv_sec  = (time_t)(ts_ms / 1000);
+        ts[0].tv_nsec = ts[1].tv_nsec = (long)((ts_ms % 1000) * 1000000);
+        futimens(fd, ts);    /* POSIX: glibc, macOS and Emscripten have it */
     }
     if (close(fd) != 0) ok = false;
     if (!ok || rename(tmp, final) != 0) {

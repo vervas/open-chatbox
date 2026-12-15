@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatbox demo</title>
+<meta name="description" content="Chatbox, a messaging and music kiosk for kids: the real firmware in WebAssembly, with pretend contacts.">
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f3efe6;
+    --panel: #ffffff;
+    --ink: #1f2440;
+    --ink-2: #5a6283;
+    --line: #ddd6c6;
+    --accent: #1b5f99;
+    --ok: #2f8f5b;
+    --bad: #c8463d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17192a; --panel: #20233a; --ink: #eceaf4; --ink-2: #a3a8c3;
+      --line: #34385a; --accent: #7fb6e8;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17192a; --panel: #20233a; --ink: #eceaf4; --ink-2: #a3a8c3;
+    --line: #34385a; --accent: #7fb6e8;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* Everything in one column the width of the screen: the kiosk's own
+   * 1280x800 plus the bezel at most, smaller when the window is, so the
+   * bar and the screen fit in it (--chrome: the bar and the gaps); the
+   * notes panel is under them. */
+  :root { --chrome: 76px;
+    --w: min(1296px, 100vw - 32px, (100vh - var(--chrome) - 16px) * 1.6 + 16px); }
+  body { display: flex; flex-direction: column; align-items: center;
+    padding: 12px 16px 24px; gap: 12px; }
+  .bar, footer, .screen { width: var(--w); }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .screen { position: relative; background: #000; border-radius: 14px; overflow: hidden;
+    border: 8px solid #222; box-shadow: 0 8px 30px rgba(0,0,0,.18); flex: none; }
+  canvas#canvas { display: block; width: 100%; aspect-ratio: 1280 / 800; height: auto; outline: none; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 18px; background: #1b2440; text-align: center; padding: 16px; }
+  #status.hidden { display: none; }
+  footer { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 18px; }
+  footer p { margin: 0 0 10px; }
+  footer h2 { font-size: 15px; margin: 0 0 6px; }
+  footer ul { margin: 0; padding-left: 18px; }
+  footer small { color: var(--ink-2); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Chatbox</h1>
+</div>
+
+<div class="screen">
+  <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="status">Loading…</div>
+</div>
+
+<footer>
+  <p>A messaging and music kiosk for kids: the real firmware (C / LVGL), compiled to WebAssembly.
+    This is a fake chat: the contacts and replies are made up. Nothing you type leaves this page,
+    to any service or LLM. <a href="https://github.com/vervas/open-chatbox" rel="noopener">Source code</a></p>
+  <h2>Credits</h2>
+  <ul>
+    <li>Music by Kevin MacLeod (<a href="https://incompetech.com" rel="noopener">incompetech.com</a>),
+      <a href="https://creativecommons.org/licenses/by/3.0/" rel="noopener">CC BY 3.0</a>, via Wikimedia Commons:
+      Monkeys Spinning Monkeys, Fluffing a Duck, Carefree, Local Forecast, and Erik Satie's Gymnopédies No. 1 and 2.
+      Cut to short excerpts and grouped into made-up albums.</li>
+    <li>Faces, album covers and Dad's photo drawn for the demo. Fonts: Didact Gothic, M PLUS Rounded 1c, DejaVu Sans.</li>
+    <li>Built with <a href="https://lvgl.io" rel="noopener">LVGL</a>, SQLite, libpng and Emscripten.
+      <a href="CREDITS.md">All credits and licences</a></li>
+  </ul>
+</footer>
+
+<script>
+  var statusEl = document.getElementById('status');
+
+  // Keys the browser would act on (scroll, move focus). Space is left
+  // alone: SDL types it from the keypress that preventDefault would cancel.
+  var NAV_KEYS = { Tab: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1,
+                   PageUp: 1, PageDown: 1, Backspace: 1, F2: 1, Home: 1, End: 1 };
+  window.addEventListener('keydown', function (e) {
+    if (NAV_KEYS[e.key]) e.preventDefault();
+  }, true);
+  window.addEventListener('keypress', function (e) {
+    if (e.key === ' ') e.preventDefault();   // no page scroll; SDL already has it
+  }, true);
+
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.warn(t); },
+    setStatus: function (t) {
+      if (!t) return;
+      var m = t.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+      statusEl.textContent = m ? 'Loading… ' + Math.round(100 * m[1] / m[2]) + '%' : t;
+    },
+    onChatboxReady: function () { statusEl.classList.add('hidden'); },
+    onAbort: function (what) {
+      statusEl.classList.remove('hidden');
+      statusEl.textContent = 'The demo stopped: ' + what;
+    }
+  };
+  window.onerror = function (msg) {
+    statusEl.classList.remove('hidden');
+    statusEl.textContent = 'Something went wrong: ' + msg;
+  };
+
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
