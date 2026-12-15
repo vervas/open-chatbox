@@ -6,8 +6,8 @@
 # it yourself you need emsdk (emcmake on PATH), a C compiler, SQLite (the
 # library and the sqlite3 tool) and ffprobe/ffmpeg.
 #
-#   1. copy pi/ to a scratch directory (outside the repository: git apply
-#      and the LVGL patch hook must not see this repository there), add
+#   1. copy pi/ to a scratch directory (outside the repository, so that
+#      git apply there doesn't take this repository for the copy's), add
 #      demo/src (the in-page homeserver, the <audio> player) and apply
 #      demo/firmware.patch;
 #   2. build the real chatbox-indexer natively and index demo/music into a
@@ -34,12 +34,21 @@ for tool in emcmake "$CC" sqlite3 ffprobe; do
     command -v "$tool" >/dev/null || { echo "demo/build.sh: $tool not found" >&2; exit 1; }
 done
 
+# lib/lvgl must be as committed (as for deploy-to-pi.sh): the copy below
+# has no git, so an old in-place keyboard patch there would stop the build.
+if git -C "$ROOT/pi/lib/lvgl" rev-parse --git-dir >/dev/null 2>&1 \
+   && ! git -C "$ROOT/pi/lib/lvgl" diff --quiet HEAD; then
+    echo "demo/build.sh: pi/lib/lvgl has local changes; reset it: git -C pi/lib/lvgl checkout -- ." >&2
+    exit 1
+fi
+
 echo "== patched copy of the firmware in $WORK"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 tar -C "$ROOT" --exclude='pi/build*' -cf - pi | tar -C "$WORK" -xf -
 # The submodules' .git files point into this repository's .git: gone in the
-# copy, so git apply (here and in the LVGL patch hook) works on plain files.
+# copy, which is plain files. The configure then takes lib/lvgl as it is and
+# patches its own copy of LVGL (docs/development.md#the-lvgl-patch).
 rm -f "$WORK"/pi/lib/*/.git
 cp "$DEMO"/src/* "$WORK/pi/src/"
 git -C "$WORK" apply --whitespace=nowarn "$DEMO/firmware.patch"
