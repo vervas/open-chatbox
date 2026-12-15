@@ -113,6 +113,13 @@ else()
     file(COPY "${LVGL_SRC}/env_support/cmake" DESTINATION "${LVGL_WORK}/env_support")
     file(COPY "${LVGL_SRC}/CMakeLists.txt" "${LVGL_SRC}/lvgl.h" "${LVGL_SRC}/lv_version.h"
         "${LVGL_SRC}/lv_version.h.in" "${LVGL_SRC}/lvgl.pc.in" DESTINATION "${LVGL_WORK}")
+    # file(COPY) keeps the sources' times. A file an earlier patch changed
+    # and this one doesn't would come back with its old checkout time,
+    # older than the object built from the patched version, and never be
+    # recompiled. Everything copied is new: LVGL rebuilds whole (only when
+    # the patch or LVGL changed).
+    file(GLOB_RECURSE LVGL_COPIED LIST_DIRECTORIES false "${LVGL_WORK}/*")
+    file(TOUCH_NOCREATE ${LVGL_COPIED})
     if(NOT LVGL_AS_IS)
         lvgl_git_apply(LVGL_APPLY "${LVGL_PATCH}")
         if(NOT LVGL_APPLY EQUAL 0)

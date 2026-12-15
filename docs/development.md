@@ -29,7 +29,7 @@ Build directories: `make build` uses `pi/build-native`, containers use `pi/build
 
 [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06`, Ctrl → `0x07` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers.
 
-The submodule itself is never patched. `pi/CMakeLists.txt` builds LVGL from a copy in the build directory (`<build>/lvgl-patched`: LVGL's `src/` and CMake files), made from `pi/lib/lvgl` and patched at configure time. It is made again whenever the patch or any LVGL source changes, and those are configure dependencies, so a plain `cmake --build` after a pull picks them up. The copy is always the submodule's commit plus the patch, or the configure stops (a patch that doesn't apply, local changes in `pi/lib/lvgl`).
+The submodule itself is never patched. `pi/CMakeLists.txt` builds LVGL from a copy in the build directory (`<build>/lvgl-patched`: LVGL's `src/` and CMake files), made from `pi/lib/lvgl` and patched at configure time. It is made again whenever the patch or any LVGL source changes (LVGL is then recompiled whole, so no object built from an earlier patch survives), and those are configure dependencies, so a plain `cmake --build` after a pull picks them up. The copy is always the submodule's commit plus the patch, or the configure stops (a patch that doesn't apply, local changes in `pi/lib/lvgl`).
 
 To change the patch:
 
