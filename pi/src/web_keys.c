@@ -30,63 +30,71 @@ static const char *greek_for(char c)
 }
 
 /* Non-ASCII text. LVGL 9.2's SDL keyboard driver hands text to LVGL one
- * byte per key, so a UTF-8 letter (é, α, an emoji) arrives as garbage.
- * LVGL itself takes a whole character per key, its UTF-8 bytes packed
- * little-endian into the key code (what the Pi's libinput driver sends;
- * lv_textarea_add_char unpacks it). So: each non-ASCII character of an
- * SDL text event is swapped for a placeholder byte, which keeps its place
- * among the other keys, and web_kb_read swaps the placeholder back for the
- * packed character on its way out of the driver. */
-/* Not an LV_KEY_* nor one of the patch's codes (0x04-0x07: Ctrl is 0x07). */
-#define UTF8_TOKEN 0x0E
-#define UTF8_FIFO  64
-
-static uint32_t g_utf8_fifo[UTF8_FIFO];
-static unsigned g_utf8_head, g_utf8_tail;
+ * byte per key, so a UTF-8 letter (é, α, an emoji) would arrive as
+ * garbage. LVGL itself takes a whole character per key, its UTF-8 bytes
+ * packed little-endian into the key code (what the Pi's libinput driver
+ * sends; lv_textarea_add_char unpacks it). So the driver keeps the text's
+ * real bytes, and web_kb_read takes a character's lead byte together with
+ * the bytes that follow it, packed into one key.
+ *
+ * Nothing is kept beside the driver's own buffer, so nothing can fall out
+ * of step with it or cap a burst: the driver stores a text event whole
+ * (and reads it all out at once) or, past its 32-byte buffer, drops it
+ * whole. SDL hands over text a key, or at most 31 bytes, at a time. */
 static lv_indev_read_cb_t g_sdl_kb_read = NULL;
 
-static void utf8_push(const char *s, size_t n)
-{
-    if (g_utf8_head - g_utf8_tail >= UTF8_FIFO) return;
-    uint32_t packed = 0;
-    for (size_t i = 0; i < n && i < 4; i++) packed |= (uint32_t)(uint8_t)s[i] << (8 * i);
-    g_utf8_fifo[g_utf8_head++ % UTF8_FIFO] = packed;
-}
-
+/* Bytes in the UTF-8 sequence a lead byte starts; 0 = not a lead byte. */
 static size_t utf8_len(uint8_t b)
 {
-    return b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : 4;
-}
-
-/* In place: the result is never longer (one byte per character). */
-static void text_to_tokens(char *text)
-{
-    char *out = text;
-    for (const char *p = text; *p; ) {
-        size_t n = utf8_len((uint8_t)*p);
-        for (size_t i = 1; i < n; i++)
-            if (!p[i]) { n = i; break; }
-        const char *g = (n == 1 && g_kb_greek) ? greek_for(*p) : NULL;
-        if (g) {
-            utf8_push(g, strlen(g));
-            *out++ = UTF8_TOKEN;
-        } else if (n == 1) {
-            *out++ = *p;
-        } else {
-            utf8_push(p, n);
-            *out++ = UTF8_TOKEN;
-        }
-        p += n;
-    }
-    *out = '\0';
+    return b < 0x80 ? 1 : b < 0xC2 ? 0 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : b < 0xF5 ? 4 : 0;
 }
 
 static void web_kb_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     g_sdl_kb_read(indev, data);
-    if (data->state == LV_INDEV_STATE_PRESSED && data->key == UTF8_TOKEN) {
-        data->key = g_utf8_tail != g_utf8_head ? g_utf8_fifo[g_utf8_tail++ % UTF8_FIFO] : 0;
+    if (data->state != LV_INDEV_STATE_PRESSED) return;
+    uint8_t lead = (uint8_t)data->key;       /* the driver's buffer is char */
+    if (lead < 0x80) return;
+    size_t n = utf8_len(lead);
+    if (n == 0) {                            /* never from SDL: drop it */
+        data->state = LV_INDEV_STATE_RELEASED;
+        data->key = 0;
+        return;
     }
+    uint32_t packed = lead;
+    for (size_t i = 1; i < n; i++) {
+        lv_indev_data_t next = {0};
+        g_sdl_kb_read(indev, &next);         /* the driver's release */
+        g_sdl_kb_read(indev, &next);         /* the next byte */
+        if (next.state != LV_INDEV_STATE_PRESSED) break;
+        packed |= (uint32_t)(uint8_t)next.key << (8 * i);
+    }
+    data->key = packed;
+}
+
+/* The Greek layout: ASCII letters become their Greek ones, in place.
+ * A character that doesn't fit the event's buffer is dropped with the
+ * rest of the text (SDL sends one key's text per event: never in practice). */
+static void text_to_greek(char *text, size_t size)
+{
+    char out[SDL_TEXTINPUTEVENT_TEXT_SIZE];
+    size_t o = 0;
+    if (size > sizeof out) size = sizeof out;
+    for (const char *p = text; *p; ) {
+        size_t n = utf8_len((uint8_t)*p);
+        if (n == 0) n = 1;
+        for (size_t i = 1; i < n; i++)
+            if (!p[i]) { n = i; break; }
+        const char *g = n == 1 ? greek_for(*p) : NULL;
+        const char *src = g ? g : p;
+        size_t len = g ? strlen(g) : n;
+        if (o + len >= size) break;
+        memcpy(out + o, src, len);
+        o += len;
+        p += n;
+    }
+    out[o] = '\0';
+    memcpy(text, out, o + 1);
 }
 
 /* Rewrite F2 and \ into the Menu key, which the patched SDL keyboard driver
@@ -104,7 +112,7 @@ static int web_event_filter(void *userdata, SDL_Event *e)
         break;
     case SDL_TEXTINPUT:
         if (strcmp(e->text.text, "\\") == 0) return 0;
-        text_to_tokens(e->text.text);
+        if (g_kb_greek) text_to_greek(e->text.text, sizeof e->text.text);
         break;
     default:
         break;
