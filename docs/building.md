@@ -17,7 +17,7 @@ git clone --recursive <repo-url> chatbox
 git submodule update --init --recursive
 ```
 
-At configure time CMake applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) to the LVGL submodule (see [The LVGL patch](development.md#the-lvgl-patch)).
+At configure time CMake builds LVGL from a copy in the build directory with [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) applied; the submodule itself is never changed (see [The LVGL patch](development.md#the-lvgl-patch)).
 
 ## Targets
 

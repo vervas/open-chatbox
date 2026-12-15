@@ -34,7 +34,7 @@ The README is the front page; the details live in `docs/` (building.md · config
 - `pi/src/display_sleep.{c,h}` — lock overlay after `sleep_lock_secs`, display off after `sleep_off_secs`; `display_sleep_set_lock_override` gives the Photos viewer `sleep_photo_viewer_mins` (20) instead, polled every check so leaving the viewer restores the normal timeout
 - `pi/src/test_*.c` — unit tests (built as separate binaries)
 - `pi/lib/{lvgl,cJSON}` — git submodules
-- `pi/patches/` — patches applied to submodules at configure time
+- `pi/patches/` — the LVGL patch, applied to a copy of LVGL in the build directory
 - `pi/conf/lv_conf.h` — LVGL config
 - `homeserver/` — Synapse docker-compose, bootstrap and room setup scripts, example Caddy config
 - `docker/` — build container + mock Matrix server (Flask)
@@ -62,7 +62,7 @@ pi/build-native/test_key_filter  pi/build-native/test_lang  pi/build-native/test
 
 `test_keyboard`'s SQLite-only groups (music 21-30, chat 32-33 and 36's `chat_lang_*`, `chat_screen`, `chat_emoji_panel`, and Photos 34's `photos-*`, `switcher-three-apps`, `chat_photo_bubbles*`) also write PNG snapshots of the screens to `$TMPDIR/chatbox-snapshots/` (captured from the test display's flush callback) — look at them after UI changes.
 
-A clean reconfigure is `rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`. **Do this whenever you've pulled changes that touch `pi/patches/` or the lvgl submodule** — see the gotcha below.
+A clean reconfigure is `rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`; a pull that changes `pi/patches/` or the lvgl submodule doesn't need one (see the LVGL patch below).
 
 ## Conventions
 
@@ -80,18 +80,12 @@ The synchronous `matrix_*` calls are only used by `test_api`. The app routes eve
 - **Media slot** — photo downloads (`matrix_async_get_media`) don't use the main queue: one slot with its own easy handle (`g_media_curl`) on the same `curl_multi`, so a photo that takes minutes never blocks `/sync` or sends. One download at a time; a second gets `MATRIX_ERR_QUEUE` (photo_inbox asks again 500 ms later).
 - **Cancellation** — `matrix_async_cancel(type)` fires `MATRIX_ERR_CANCELLED` callbacks and frees per-slot resources. `matrix_cleanup` finalises the in-flight slot synchronously since no further ticks will run.
 
-## LVGL patch hook gotcha
+## LVGL patch
 
-`pi/CMakeLists.txt` (around line 21) applies `pi/patches/lvgl-keyboard-drivers.patch` to the lvgl submodule via `git apply --check` then `git apply` at configure time. The patch remaps Win/Menu/Super → `0x04` (emoji toggle), PageUp/Down → `0x05`/`0x06`, and adds the Esc handler. Both the libinput (Pi) and SDL (desktop) keyboard drivers are touched.
+`pi/patches/lvgl-keyboard-drivers.patch` remaps Win/Menu/Super → `0x04` (emoji toggle), PageUp/Down → `0x05`/`0x06`, Ctrl → `0x07` (typing language), and adds the Esc handler, in both the libinput (Pi) and SDL (desktop) keyboard drivers. `pi/CMakeLists.txt` (the "LVGL configuration" block) never patches `pi/lib/lvgl`: it builds LVGL from a copy in the build directory (`<build>/lvgl-patched`), made from the submodule and patched whenever LVGL or the patch changes (a stamp; every LVGL source and the patch are configure dependencies, so `cmake --build` notices). The submodule stays clean.
 
-Two failure modes you will hit:
-
-1. **`git apply --check` fails silently.** When the submodule already has a partial / stale earlier version of the patch applied, the check returns nonzero, the else-branch logs `"LVGL patches already applied or not needed"`, and the build proceeds with the stale patch. The binary lacks recent additions (e.g. the Win-key mapping) — symptom: keys mapped in the patch silently do nothing, app otherwise normal.
-2. **CMake doesn't reconfigure on patch change.** The patch isn't in `CMAKE_CONFIGURE_DEPENDS`, so `cmake --build` after a `git pull` won't re-run the apply.
-
-**Workflow:** clean rebuild (`rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build`) after any pull that touches `pi/patches/` or after deploying from a different machine. If the firmware behaves like a stale lvgl binary, suggest the clean rebuild before chasing anything else.
-
-The hook is intentionally simple — do not "harden" it without explicit go-ahead from the repo owner. The accepted workflow is the clean rebuild.
+- **Changing the patch:** edit the driver files in `pi/lib/lvgl`, `git -C pi/lib/lvgl diff > pi/patches/lvgl-keyboard-drivers.patch`, build (local changes that are exactly the patch are built as they are), then `git -C pi/lib/lvgl checkout -- .`. Any other local change in `pi/lib/lvgl` stops the configure, and so does a patch that doesn't apply.
+- **Old checkouts** still have the patch applied in place by the former hook: that's exactly the patch, so it builds, but reset it once (`git -C pi/lib/lvgl checkout -- .`). `deploy-to-pi.sh` refuses a dirty `pi/lib/lvgl`, so the Pi gets a pristine LVGL and patches its own copy.
 
 ## Keyboard remapping (custom keycodes)
 

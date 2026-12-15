@@ -27,16 +27,20 @@ Build directories: `make build` uses `pi/build-native`, containers use `pi/build
 
 ### The LVGL patch
 
-`pi/CMakeLists.txt` applies [pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) to the LVGL submodule at configure time. It maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06`, Ctrl → `0x07` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers. The hook has two traps:
+[pi/patches/lvgl-keyboard-drivers.patch](../pi/patches/lvgl-keyboard-drivers.patch) maps Win/Menu/Super → `0x04`, PageUp/PageDown → `0x05`/`0x06`, Ctrl → `0x07` and adds Esc, in both the libinput (Pi) and SDL keyboard drivers.
 
-1. If the submodule already has a stale earlier version applied, `git apply --check` fails, CMake logs "LVGL patches already applied or not needed", and the build quietly keeps the stale patch. Symptom: keys from the patch do nothing, everything else works.
-2. The patch isn't a configure dependency, so `cmake --build` after a pull doesn't re-apply it.
+The submodule itself is never patched. `pi/CMakeLists.txt` builds LVGL from a copy in the build directory (`<build>/lvgl-patched`: LVGL's `src/` and CMake files), made from `pi/lib/lvgl` and patched at configure time. It is made again whenever the patch or any LVGL source changes, and those are configure dependencies, so a plain `cmake --build` after a pull picks them up. The copy is always the submodule's commit plus the patch, or the configure stops (a patch that doesn't apply, local changes in `pi/lib/lvgl`).
 
-After any pull that touches `pi/patches/` or the LVGL submodule, rebuild clean:
+To change the patch:
 
 ```bash
-rm -rf pi/build && cmake -S pi -B pi/build && cmake --build pi/build
+# edit pi/lib/lvgl/src/drivers/sdl/lv_sdl_keyboard.c and/or .../libinput/lv_xkb.c
+git -C pi/lib/lvgl diff > pi/patches/lvgl-keyboard-drivers.patch
+make build                              # lib/lvgl's changes are exactly the patch: built as they are
+git -C pi/lib/lvgl checkout -- .        # then the submodule is clean again
 ```
+
+Checkouts from before this still have the patch applied in place; that builds, but reset it once with `git -C pi/lib/lvgl checkout -- .`. `deploy/deploy-to-pi.sh` refuses to deploy a `pi/lib/lvgl` with local changes, so the Pi always gets a pristine LVGL.
 
 ### Fonts
 
