@@ -823,10 +823,12 @@ static void test_inbox_seen_cap(void)
         photo_inbox_tick((uint32_t)i);
         cJSON_Delete(e);
     }
-    EXPECT(photo_inbox_seen("$s2057"), "newest seen");
+    char newest[64];
+    snprintf(newest, sizeof(newest), "$s%d", PHOTO_INBOX_SEEN_MAX + 9);
+    EXPECT(photo_inbox_seen(newest), "newest seen");
     EXPECT(!photo_inbox_seen("$s0"), "oldest forgotten past the cap");
     photo_inbox_init(dir, NULL, NULL);
-    EXPECT(photo_inbox_seen("$s2057") && !photo_inbox_seen("$s0"), "the file agrees after a reload");
+    EXPECT(photo_inbox_seen(newest) && !photo_inbox_seen("$s0"), "the file agrees after a reload");
     photo_inbox_test_set_fetch(NULL);
     photo_inbox_deinit();
 }

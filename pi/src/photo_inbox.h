@@ -39,7 +39,9 @@
  * and, for a saved one, " <file name>", which is how a chat bubble finds
  * its picture. So a photo deleted in the Photos app is not downloaded
  * again by the next sync or the next boot (a later send of the same picture
- * is a new event, and saves it again). Transient
+ * is a new event, and saves it again). An event that drops out of the list
+ * (thousands of photo events later) and is offered again is downloaded
+ * again, but finds its picture by content: no second copy. Transient
  * failures (network, 5xx, 401, 403, 408, 429) retry for as long as it
  * takes, like a text in the send outbox: after 2, 8, 20, 40 s, then every
  * 60 s. After PHOTO_INBOX_TRIES of them the bubble shows the failure
@@ -64,7 +66,7 @@
 #define PHOTO_INBOX_MAX_BYTES   (25u * 1024u * 1024u)
 #define PHOTO_INBOX_QUEUE       64     /* events tracked this boot */
 #define PHOTO_INBOX_TRIES        5     /* transient failures before the bubble says so */
-#define PHOTO_INBOX_SEEN_MAX  2048     /* seen-list entries kept */
+#define PHOTO_INBOX_SEEN_MAX  8192     /* seen-list entries kept (~24 B each) */
 #define PHOTO_INBOX_NAME_MAX    40     /* "<16 hex>.jpg", or the older "YYYYMMDD-HHMMSS-<16 hex>.jpg" + NUL */
 
 typedef struct {
