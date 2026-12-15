@@ -52,6 +52,9 @@ else
     grep -o '"[0-9a-f]\{4,5\}"' "$PI/src/emoji_pages.inc" | tr -d '"' | sort -u |
         while read -r cp; do cp "$PI/src/assets/emoji/$cp.png" "$STAGE/web/emoji/"; done
     cp "$PI"/src/assets/emoji/button-*.png "$STAGE/web/emoji/"   # the chat's emoji button
+    # The typing languages' flag stickers (lang.c's lang_flag_asset)
+    grep -o '"1f1[0-9a-f][0-9a-f]-1f1[0-9a-f][0-9a-f]"' "$PI/src/lang.c" | tr -d '"' | sort -u |
+        while read -r f; do cp "$PI/src/assets/emoji/$f.png" "$STAGE/web/emoji/"; done
 fi
 cp "$PI/web/avatars/default.png" "$STAGE/web/avatars/"
 for dir in "${PACK[@]+"${PACK[@]}"}"; do

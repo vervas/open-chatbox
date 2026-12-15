@@ -89,10 +89,15 @@
     }).then(function (b) { return new Uint8Array(b); });
   }
 
-  function loadConfig(FS) {
+  // Fetched before main(), written into the file system only once the
+  // packed files (index.data) are in: the packer creates its files with
+  // FS.createDataFile, which fails on one that already exists, and our
+  // small fetches usually beat the big package (avatars/default.png
+  // replaces the packed default face).
+  var fetched = [];
+  function loadConfig() {
     return fetchBytes('chatbox.conf').then(function (conf) {
-      try { FS.mkdirTree('/web/avatars'); } catch (e) { /* already there */ }
-      FS.writeFile('/web/chatbox.conf', conf);
+      fetched.push(['/web/chatbox.conf', conf]);
       var names = { 'default': 1 };
       new TextDecoder().decode(conf).split(/\r?\n/).forEach(function (line) {
         var m = line.match(/^\s*contact\.\d+\.avatar\s*=\s*([A-Za-z0-9_-]+)\s*$/);
@@ -100,7 +105,7 @@
       });
       return Promise.all(Object.keys(names).map(function (name) {
         return fetchBytes('avatars/' + name + '.png').then(function (png) {
-          FS.writeFile('/web/avatars/' + name + '.png', png);
+          fetched.push(['/web/avatars/' + name + '.png', png]);
         }, function () { /* none: the default face */ });
       }));
     });
@@ -117,7 +122,7 @@
     },
     preRun: [function () {
       Module.addRunDependency('chatbox.conf');
-      loadConfig(Module.FS).then(function () {
+      loadConfig().then(function () {
         Module.removeRunDependency('chatbox.conf');
       }, function (err) {
         console.warn(err);
@@ -125,6 +130,12 @@
                    'Put one there (homeserver_url, access_token, [contacts]) and reload.');
       });
     }],
+    // After every run dependency (index.data unpacked, the fetches above),
+    // before main().
+    onRuntimeInitialized: function () {
+      try { Module.FS.mkdirTree('/web/avatars'); } catch (e) { /* already there */ }
+      fetched.forEach(function (f) { Module.FS.writeFile(f[0], f[1]); });
+    },
     onChatboxReady: function () { statusEl.classList.add('hidden'); },
     onAbort: function (what) { showStatus('Chatbox stopped: ' + what); }
   };
