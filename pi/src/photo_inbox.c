@@ -31,7 +31,6 @@ typedef struct {
     bool           in_flight;
     uint32_t       serial;        /* matches a download callback to its entry */
     uint32_t       order;         /* offer order, for eviction */
-    char           name[PHOTO_INBOX_NAME_MAX];
 } entry_t;
 
 static char             g_dir[512];
@@ -44,8 +43,17 @@ static uint32_t         g_order;
 static uint32_t         g_now;
 static bool             g_busy;          /* a download is in flight */
 
-static uint64_t g_seen[PHOTO_INBOX_SEEN_MAX];   /* oldest first */
-static int      g_seen_n;
+/* The seen list: an event the kiosk is done with, and the file it saved
+ * (content = 0: none recorded, i.e. refused, or saved under the old
+ * event-based name). */
+typedef struct {
+    uint64_t ev;          /* photo_inbox_hash(event_id) */
+    uint64_t content;     /* photo_inbox_hash_bytes() of the saved file */
+    bool     png;         /* the saved file's extension */
+} seen_t;
+
+static seen_t g_seen[PHOTO_INBOX_SEEN_MAX];   /* oldest first */
+static int    g_seen_n;
 
 static void real_fetch(const char *mxc, bool legacy, size_t max_bytes,
                        matrix_media_cb_t cb, void *ud)
@@ -68,8 +76,26 @@ uint64_t photo_inbox_hash(const char *s)
     return h;
 }
 
-void photo_inbox_filename(const char *event_id, int64_t ts_ms, const char *ext,
-                          char out[PHOTO_INBOX_NAME_MAX])
+uint64_t photo_inbox_hash_bytes(const unsigned char *data, size_t len)
+{
+    uint64_t h = 14695981039346656037ull;          /* FNV-1a 64 */
+    for (size_t i = 0; i < len; i++) {
+        h ^= data[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+void photo_inbox_filename(uint64_t content, bool png, char out[PHOTO_INBOX_NAME_MAX])
+{
+    snprintf(out, PHOTO_INBOX_NAME_MAX, "%016llx.%s", (unsigned long long)content,
+             png ? "png" : "jpg");
+}
+
+/* The name older versions gave a photo: send time + event_id hash. Still
+ * looked up, so their bubbles find their files. */
+static void legacy_filename(const char *event_id, int64_t ts_ms, const char *ext,
+                            char out[PHOTO_INBOX_NAME_MAX])
 {
     time_t t = (time_t)(ts_ms > 0 ? ts_ms / 1000 : 0);
     struct tm tm;
@@ -133,21 +159,40 @@ static bool file_exists(const char *path)
     return stat(path, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* The saved file of (event_id, ts), if there is one. */
-static bool find_saved(const char *event_id, int64_t ts, char *path, size_t n)
+static bool found(const char *name, char *path, size_t n)
+{
+    char p[1024];
+    snprintf(p, sizeof(p), "%s/%s", g_dir, name);
+    if (!file_exists(p)) return false;
+    if (path && n) snprintf(path, n, "%s", p);
+    return true;
+}
+
+/* A file saved under the old event-based name, if there is one. */
+static bool find_legacy(const char *event_id, int64_t ts, char *path, size_t n)
 {
     static const char *exts[] = { "jpg", "png" };
     for (int i = 0; i < 2; i++) {
         char name[PHOTO_INBOX_NAME_MAX];
-        photo_inbox_filename(event_id, ts, exts[i], name);
-        char p[1024];
-        snprintf(p, sizeof(p), "%s/%s", g_dir, name);
-        if (file_exists(p)) {
-            if (path && n) snprintf(path, n, "%s", p);
-            return true;
-        }
+        legacy_filename(event_id, ts, exts[i], name);
+        if (found(name, path, n)) return true;
     }
     return false;
+}
+
+static const seen_t *seen_find(uint64_t h);
+
+/* The saved file of (event_id, ts), if it is still there: the one the
+ * seen list names, else one with the old event-based name. */
+static bool find_saved(const char *event_id, int64_t ts, char *path, size_t n)
+{
+    const seen_t *s = seen_find(photo_inbox_hash(event_id));
+    if (s && s->content) {
+        char name[PHOTO_INBOX_NAME_MAX];
+        photo_inbox_filename(s->content, s->png, name);
+        if (found(name, path, n)) return true;
+    }
+    return find_legacy(event_id, ts, path, n);
 }
 
 /* ---- Seen list ----------------------------------------------------------- */
@@ -157,16 +202,27 @@ static void seen_path(char *out, size_t n)
     snprintf(out, n, "%s/.chatbox-seen", g_dir);
 }
 
-static bool seen_has(uint64_t h)
+static const seen_t *seen_find(uint64_t h)
 {
     for (int i = g_seen_n - 1; i >= 0; i--)
-        if (g_seen[i] == h) return true;
-    return false;
+        if (g_seen[i].ev == h) return &g_seen[i];
+    return NULL;
 }
 
 bool photo_inbox_seen(const char *event_id)
 {
-    return seen_has(photo_inbox_hash(event_id));
+    return seen_find(photo_inbox_hash(event_id)) != NULL;
+}
+
+/* One line: "<event hash>" or "<event hash> <file name>". Older versions
+ * read only the first field. */
+static void seen_write(FILE *f, const seen_t *s)
+{
+    if (s->content)
+        fprintf(f, "%016llx %016llx.%s\n", (unsigned long long)s->ev,
+                (unsigned long long)s->content, s->png ? "png" : "jpg");
+    else
+        fprintf(f, "%016llx\n", (unsigned long long)s->ev);
 }
 
 static void seen_load(void)
@@ -176,16 +232,33 @@ static void seen_load(void)
     seen_path(p, sizeof(p));
     FILE *f = fopen(p, "r");
     if (!f) return;
-    char line[64];
+    char line[128];
     while (fgets(line, sizeof(line), f)) {
         char *end = NULL;
         unsigned long long v = strtoull(line, &end, 16);
         if (end == line) continue;
+        seen_t s = { .ev = (uint64_t)v };
+        /* The file name, if any: exactly "<16 hex>.jpg|png". */
+        char *p = end;
+        while (*p == ' ') p++;
+        char *e2 = NULL;
+        unsigned long long c = strtoull(p, &e2, 16);
+        if (e2 == p + 16 && c != 0 && (!strncmp(e2, ".jpg", 4) || !strncmp(e2, ".png", 4))) {
+            s.content = (uint64_t)c;
+            s.png = e2[1] == 'p';
+        }
+        /* A later line for the same event wins. */
+        for (int i = 0; i < g_seen_n; i++)
+            if (g_seen[i].ev == s.ev) {
+                memmove(g_seen + i, g_seen + i + 1, sizeof(g_seen[0]) * (size_t)(g_seen_n - i - 1));
+                g_seen_n--;
+                break;
+            }
         if (g_seen_n == PHOTO_INBOX_SEEN_MAX) {
             memmove(g_seen, g_seen + 1, sizeof(g_seen[0]) * (PHOTO_INBOX_SEEN_MAX - 1));
             g_seen_n--;
         }
-        g_seen[g_seen_n++] = (uint64_t)v;
+        g_seen[g_seen_n++] = s;
     }
     fclose(f);
 }
@@ -198,31 +271,38 @@ static void seen_rewrite(void)
     snprintf(tmp, sizeof(tmp), "%s.tmp", p);
     FILE *f = fopen(tmp, "w");
     if (!f) return;
-    for (int i = 0; i < g_seen_n; i++) fprintf(f, "%016llx\n", (unsigned long long)g_seen[i]);
+    for (int i = 0; i < g_seen_n; i++) seen_write(f, &g_seen[i]);
     if (fclose(f) == 0) rename(tmp, p);
     else unlink(tmp);
 }
 
-static void seen_add(const char *event_id)
+/* Note `event_id` as done; `content` (0: none) names the file it saved. */
+static void seen_add(const char *event_id, uint64_t content, bool png)
 {
-    uint64_t h = photo_inbox_hash(event_id);
-    if (seen_has(h)) return;
+    seen_t s = { .ev = photo_inbox_hash(event_id), .content = content, .png = png };
+    seen_t *old = (seen_t *)seen_find(s.ev);
+    if (old) {
+        if (!content || (old->content == content && old->png == png)) return;
+        *old = s;                       /* saved again (seen list lost meanwhile) */
+        if (g_dir_ok) seen_rewrite();
+        return;
+    }
     if (g_seen_n == PHOTO_INBOX_SEEN_MAX) {
         /* Keep the newest half. */
         int keep = PHOTO_INBOX_SEEN_MAX / 2;
         memmove(g_seen, g_seen + (g_seen_n - keep), sizeof(g_seen[0]) * (size_t)keep);
         g_seen_n = keep;
-        g_seen[g_seen_n++] = h;
+        g_seen[g_seen_n++] = s;
         if (g_dir_ok) seen_rewrite();
         return;
     }
-    g_seen[g_seen_n++] = h;
+    g_seen[g_seen_n++] = s;
     if (!g_dir_ok) return;
     char p[1024];
     seen_path(p, sizeof(p));
     FILE *f = fopen(p, "a");
     if (!f) return;
-    fprintf(f, "%016llx\n", (unsigned long long)h);
+    seen_write(f, &s);
     fclose(f);
 }
 
@@ -236,12 +316,31 @@ photo_status_t photo_inbox_save(const char *event_id, int64_t ts_ms,
     photo_fmt_t fmt = photo_format_sniff(data, len);
     if (fmt == PHOTO_FMT_NONE) return PHOTO_ST_REFUSED;
 
+    bool png = fmt == PHOTO_FMT_PNG;
+    uint64_t content = photo_inbox_hash_bytes(data, len);
     char name[PHOTO_INBOX_NAME_MAX];
-    photo_inbox_filename(event_id, ts_ms, fmt == PHOTO_FMT_PNG ? "png" : "jpg", name);
+    photo_inbox_filename(content, png, name);
     char final[1024], tmp[1024];
     snprintf(final, sizeof(final), "%s/%s", g_dir, name);
     snprintf(tmp, sizeof(tmp), "%s/.incoming-%016llx.tmp", g_dir,
              (unsigned long long)photo_inbox_hash(event_id));
+
+    /* The same picture is in the folder already (sent before, or by a bot
+     * that answers with the same one): no second copy. It moves up to
+     * where this send puts it in the stream (the mtime only goes forward). */
+    struct stat have;
+    if (stat(final, &have) == 0 && S_ISREG(have.st_mode)) {
+        if (ts_ms > 0 && (time_t)(ts_ms / 1000) > have.st_mtime) {
+            struct timespec ts[2];
+            ts[0].tv_sec  = ts[1].tv_sec  = (time_t)(ts_ms / 1000);
+            ts[0].tv_nsec = ts[1].tv_nsec = (long)((ts_ms % 1000) * 1000000);
+            utimensat(AT_FDCWD, final, ts, 0);
+        }
+        fprintf(stderr, "photos: %s is already there as %s\n", event_id, name);
+        seen_add(event_id, content, png);
+        if (path && n) snprintf(path, n, "%s", final);
+        return PHOTO_ST_READY;
+    }
 
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0664);
     if (fd < 0) {
@@ -271,6 +370,7 @@ photo_status_t photo_inbox_save(const char *event_id, int64_t ts_ms,
         return PHOTO_ST_FAILED;
     }
     fprintf(stderr, "photos: saved %s (%zu bytes)\n", name, len);
+    seen_add(event_id, content, png);
     if (path && n) snprintf(path, n, "%s", final);
     return PHOTO_ST_READY;
 }
@@ -308,7 +408,7 @@ static void finish(entry_t *e, photo_status_t st)
 {
     e->st = st;
     e->in_flight = false;
-    if (st == PHOTO_ST_READY || st == PHOTO_ST_REFUSED) seen_add(e->ev.event_id);
+    if (st == PHOTO_ST_REFUSED) seen_add(e->ev.event_id, 0, false);   /* READY: save() did */
     if (g_cb) g_cb(e->ev.event_id, st, g_cb_ud);
 }
 
@@ -318,8 +418,8 @@ void photo_inbox_offer(const cJSON *event)
     if (!photo_inbox_parse(event, &ev)) return;
     if (find_entry(ev.event_id)) return;
     if (photo_inbox_seen(ev.event_id)) return;
-    if (g_dir_ok && find_saved(ev.event_id, ev.ts, NULL, 0)) {
-        seen_add(ev.event_id);              /* saved before the list knew */
+    if (g_dir_ok && find_legacy(ev.event_id, ev.ts, NULL, 0)) {
+        seen_add(ev.event_id, 0, false);    /* saved by an older version before the list knew */
         return;
     }
     /* What the event says about itself can already rule it out. */

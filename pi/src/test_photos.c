@@ -429,22 +429,22 @@ static void test_inbox_parse(void)
 static void test_inbox_filename(void)
 {
     char a[PHOTO_INBOX_NAME_MAX], b[PHOTO_INBOX_NAME_MAX];
-    photo_inbox_filename("$abc:hs", 1700000000123LL, "jpg", a);
-    EXPECT(strncmp(a, "20231114-221320-", 16) == 0, "name starts with the UTC send time");
-    EXPECT(strlen(a) == 16 + 16 + 4, "name length");
-    EXPECT(!strcmp(a + strlen(a) - 4, ".jpg"), ".jpg");
-    photo_inbox_filename("$abc:hs", 1700000000123LL, "jpg", b);
-    EXPECT(!strcmp(a, b), "deterministic");
-    photo_inbox_filename("$abd:hs", 1700000000123LL, "jpg", b);
-    EXPECT(strcmp(a, b) != 0, "another event, another name");
-    photo_inbox_filename("../../etc/passwd/$x", 0, "png", b);
+    static const unsigned char x[] = { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3 };
+    static const unsigned char y[] = { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 4 };
+    uint64_t hx = photo_inbox_hash_bytes(x, sizeof(x));
+    EXPECT(hx == photo_inbox_hash_bytes(x, sizeof(x)), "content hash: deterministic");
+    EXPECT(hx != photo_inbox_hash_bytes(y, sizeof(y)), "content hash: one byte apart, another hash");
+    EXPECT(hx != photo_inbox_hash_bytes(x, sizeof(x) - 1), "content hash: covers every byte");
+    photo_inbox_filename(hx, false, a);
+    EXPECT(strlen(a) == 16 + 4 && !strcmp(a + 16, ".jpg"), "name: 16 hex + .jpg");
     bool safe = true;
-    for (const char *c = b; *c; c++)
-        if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || *c == '-' || *c == '.')) safe = false;
-    EXPECT(safe && !strchr(b, '/') && strstr(b, "..") == NULL, "only [0-9a-z-.]: no path from the event");
-    EXPECT(!strcmp(b + strlen(b) - 4, ".png") && !strncmp(b, "19700101-000000-", 16), "no ts: the epoch; .png");
-    photo_inbox_filename("$x", 1, "gif", b);
-    EXPECT(!strcmp(b + strlen(b) - 4, ".jpg"), "unknown ext → .jpg");
+    for (int i = 0; i < 16; i++)
+        if (!((a[i] >= '0' && a[i] <= '9') || (a[i] >= 'a' && a[i] <= 'f'))) safe = false;
+    EXPECT(safe, "the hash: lowercase hex only");
+    photo_inbox_filename(hx, true, b);
+    EXPECT(!strncmp(a, b, 16) && !strcmp(b + 16, ".png"), "png: same hash, .png");
+    photo_inbox_filename(1, false, b);
+    EXPECT(!strcmp(b, "0000000000000001.jpg"), "zero padded");
     EXPECT(photo_inbox_hash("$a") != photo_inbox_hash("$b"), "hash differs");
 }
 
@@ -566,13 +566,23 @@ static void test_inbox_flow(void)
     EXPECT_INT(photo_inbox_status("$one:hs", 1700000000000LL, NULL, 0), PHOTO_ST_GONE, "gone after reboot");
     cJSON_Delete(e);
 
-    /* Saved before but the seen list was lost: the file is found, no download. */
+    /* Saved by an older version under the event-based name, and not in the
+     * seen list: the file is found, no download, and the bubble shows it. */
     e = image_event("$two:hs", "mxc://hs/two", NULL, -1, 1700000100000.0);
-    photo_inbox_save("$two:hs", 1700000100000LL, jbytes, jlen, NULL, 0);
-    photo_inbox_offer(e);
-    photo_inbox_tick(400);
-    EXPECT_INT(g_fake.calls, 1, "already on disk: no download");
-    EXPECT(photo_inbox_seen("$two:hs"), "...and now seen");
+    {
+        char legacy[1024];
+        snprintf(legacy, sizeof(legacy), "%s/20231114-221500-%016llx.jpg", dir,
+                 (unsigned long long)photo_inbox_hash("$two:hs"));
+        write_file(legacy, (const char *)jbytes, jlen);
+        photo_inbox_offer(e);
+        photo_inbox_tick(400);
+        EXPECT_INT(g_fake.calls, 1, "old name on disk: no download");
+        EXPECT(photo_inbox_seen("$two:hs"), "...and now seen");
+        EXPECT_INT(photo_inbox_status("$two:hs", 1700000100000LL, path, sizeof(path)), PHOTO_ST_READY,
+                   "old name: the bubble finds it");
+        EXPECT(!strcmp(path, legacy), "...that very file");
+        unlink(legacy);
+    }
     cJSON_Delete(e);
 
     /* Not JPEG/PNG by its mimetype: refused without a download. */
@@ -708,6 +718,96 @@ static void test_inbox_flow(void)
     free(jbytes);
 }
 
+static int count_photos(const char *dir)
+{
+    photo_lib_t *lib = photo_lib_open(dir);
+    int n = photo_lib_count(lib);
+    photo_lib_close(lib);
+    return n;
+}
+
+/* Content addressing: the same bytes are one file, whoever sends them. */
+static void test_inbox_content(void)
+{
+    char dir[600], pa[1024], pb[1024], pc[1024], seen[700];
+    snprintf(dir, sizeof(dir), "%s/inbox-content", g_root);
+    snprintf(seen, sizeof(seen), "%s/.chatbox-seen", dir);
+    photo_inbox_init(dir, NULL, NULL);
+    static const unsigned char x[] = { 0xFF, 0xD8, 0xFF, 0xE0, 9, 9, 9 };
+    static const unsigned char y[] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 7 };
+    struct stat st;
+
+    EXPECT_INT(photo_inbox_save("$a", 1700000000000LL, x, sizeof(x), pa, sizeof(pa)), PHOTO_ST_READY, "first send saved");
+    EXPECT_INT(photo_inbox_save("$b", 1700000600000LL, x, sizeof(x), pb, sizeof(pb)), PHOTO_ST_READY, "same picture again: ready");
+    EXPECT(!strcmp(pa, pb), "...the same file");
+    EXPECT_INT(count_photos(dir), 1, "one file for two sends");
+    EXPECT(stat(pa, &st) == 0 && st.st_mtime == 1700000600 && st.st_size == (off_t)sizeof(x),
+           "the later send moves it up (mtime = its send time)");
+    EXPECT_INT(photo_inbox_save("$c", 1600000000000LL, x, sizeof(x), pc, sizeof(pc)), PHOTO_ST_READY, "an older send of it");
+    EXPECT(stat(pa, &st) == 0 && st.st_mtime == 1700000600, "...doesn't move it back");
+    EXPECT_INT(count_hidden_tmp(dir), 0, "no temp file left");
+    EXPECT_INT(photo_inbox_save("$d", 1700000700000LL, y, sizeof(y), pc, sizeof(pc)), PHOTO_ST_READY, "another picture");
+    EXPECT(strcmp(pa, pc) != 0 && strstr(pc, ".png"), "...its own file");
+    EXPECT_INT(count_photos(dir), 2, "two pictures, two files");
+
+    char p[1024];
+    EXPECT(photo_inbox_status("$a", 1700000000000LL, p, sizeof(p)) == PHOTO_ST_READY && !strcmp(p, pa),
+           "both events' bubbles find it");
+    EXPECT(photo_inbox_status("$c", 1600000000000LL, p, sizeof(p)) == PHOTO_ST_READY && !strcmp(p, pa),
+           "...and the older one's");
+
+    /* After a reboot the seen list still maps the events to their file. */
+    photo_inbox_init(dir, NULL, NULL);
+    EXPECT(photo_inbox_status("$b", 1700000600000LL, p, sizeof(p)) == PHOTO_ST_READY && !strcmp(p, pa),
+           "after a reboot: found through the seen list");
+    EXPECT(photo_inbox_status("$d", 1700000700000LL, p, sizeof(p)) == PHOTO_ST_READY && !strcmp(p, pc),
+           "...the png too");
+
+    /* Deleted in Photos: every bubble of it is gone; a new send of the same
+     * picture is a new event and brings it back. */
+    unlink(pa);
+    EXPECT_INT(photo_inbox_status("$a", 1700000000000LL, NULL, 0), PHOTO_ST_GONE, "deleted: gone");
+    EXPECT_INT(photo_inbox_status("$b", 1700000600000LL, NULL, 0), PHOTO_ST_GONE, "...for both sends");
+    photo_inbox_save("$e", 1700000800000LL, x, sizeof(x), NULL, 0);
+    EXPECT_INT(count_photos(dir), 2, "sent again: back, once");
+
+    /* The seen list is lost: the next send downloads again, but no copy. */
+    unlink(seen);
+    photo_inbox_init(dir, NULL, NULL);
+    photo_inbox_test_set_fetch(fake_fetch);
+    memset(&g_fake, 0, sizeof(g_fake));
+    g_fake.status = MATRIX_OK; g_fake.http = 200; g_fake.data = x; g_fake.len = sizeof(x);
+    cJSON *ev = image_event("$e", "mxc://hs/e", "image/jpeg", sizeof(x), 1700000800000.0);
+    photo_inbox_offer(ev);
+    photo_inbox_tick(10);
+    cJSON_Delete(ev);
+    EXPECT_INT(g_fake.calls, 1, "no seen list: downloaded again");
+    EXPECT_INT(count_photos(dir), 2, "...without a second copy");
+    EXPECT_INT(photo_inbox_status("$e", 1700000800000LL, NULL, 0), PHOTO_ST_READY, "...and its bubble finds it");
+    photo_inbox_test_set_fetch(NULL);
+
+    /* An older version's seen list (bare hashes), lines with names, and
+     * junk: all read; a later line for an event wins. */
+    char buf[512];
+    int len = snprintf(buf, sizeof(buf),
+                       "%016llx\n"
+                       "not hex\n"
+                       "%016llx 00000000000000ab.gif\n"
+                       "%016llx\n"
+                       "%016llx %s\n",
+                       (unsigned long long)photo_inbox_hash("$old"),
+                       (unsigned long long)photo_inbox_hash("$odd"),
+                       (unsigned long long)photo_inbox_hash("$d"),
+                       (unsigned long long)photo_inbox_hash("$d"), strrchr(pc, '/') + 1);
+    write_file(seen, buf, (size_t)len);
+    photo_inbox_init(dir, NULL, NULL);
+    EXPECT(photo_inbox_seen("$old") && photo_inbox_seen("$odd"), "bare and odd lines: seen");
+    EXPECT_INT(photo_inbox_status("$old", 1, NULL, 0), PHOTO_ST_GONE, "bare line, no file: gone");
+    EXPECT(photo_inbox_status("$d", 1700000700000LL, p, sizeof(p)) == PHOTO_ST_READY && !strcmp(p, pc),
+           "the later line with the name wins");
+    photo_inbox_deinit();
+}
+
 static void test_inbox_seen_cap(void)
 {
     char dir[600], id[64];
@@ -723,10 +823,12 @@ static void test_inbox_seen_cap(void)
         photo_inbox_tick((uint32_t)i);
         cJSON_Delete(e);
     }
-    EXPECT(photo_inbox_seen("$s2057"), "newest seen");
+    char newest[64];
+    snprintf(newest, sizeof(newest), "$s%d", PHOTO_INBOX_SEEN_MAX + 9);
+    EXPECT(photo_inbox_seen(newest), "newest seen");
     EXPECT(!photo_inbox_seen("$s0"), "oldest forgotten past the cap");
     photo_inbox_init(dir, NULL, NULL);
-    EXPECT(photo_inbox_seen("$s2057") && !photo_inbox_seen("$s0"), "the file agrees after a reload");
+    EXPECT(photo_inbox_seen(newest) && !photo_inbox_seen("$s0"), "the file agrees after a reload");
     photo_inbox_test_set_fetch(NULL);
     photo_inbox_deinit();
 }
@@ -749,6 +851,7 @@ int main(void)
     test_inbox_filename();
     test_inbox_save();
     test_inbox_flow();
+    test_inbox_content();
     test_inbox_seen_cap();
 
     rm_rf(g_root);

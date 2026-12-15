@@ -24,18 +24,24 @@
  * mtime is set to the event's origin_server_ts, so the Photos stream is in
  * the order the photos were sent.
  *
- * Names: "YYYYMMDD-HHMMSS-<16 hex>.jpg|.png" — the send time (UTC) and a
- * 64-bit FNV-1a hash of the event_id. Only digits, letters and '-': nothing
- * from the event (its body, the sender's file name) reaches the file system.
- * The name is a function of the event, so a saved photo is found again
- * after a restart by computing it.
+ * Names: "<16 hex>.jpg|.png" — a 64-bit FNV-1a hash of the photo's bytes
+ * (content addressed). Nothing from the event (its body, the sender's file
+ * name) reaches the file system. The same picture sent twice (re-sent, or
+ * a bot that answers with the same one) is one file: the second send only
+ * moves its mtime forward to its own send time, so it comes first in the
+ * stream again. Older versions named a photo "YYYYMMDD-HHMMSS-<event_id
+ * hash>.jpg|.png"; those files are still found for their events.
  *
  * Dedupe: every event that is finished with (saved, or refused for good:
  * not a JPEG/PNG, too big, a 4xx from the server other than 401, 403, 408
- * and 429) goes into a small
- * "seen" list kept in photos_dir/.chatbox-seen (one event_id hash per line,
- * the newest PHOTO_INBOX_SEEN_MAX). So a photo deleted in the Photos app is
- * not downloaded again by the next sync or the next boot. Transient
+ * and 429) goes into a small "seen" list kept in photos_dir/.chatbox-seen,
+ * the newest PHOTO_INBOX_SEEN_MAX: one line per event, "<event_id hash>"
+ * and, for a saved one, " <file name>", which is how a chat bubble finds
+ * its picture. So a photo deleted in the Photos app is not downloaded
+ * again by the next sync or the next boot (a later send of the same picture
+ * is a new event, and saves it again). An event that drops out of the list
+ * (thousands of photo events later) and is offered again is downloaded
+ * again, but finds its picture by content: no second copy. Transient
  * failures (network, 5xx, 401, 403, 408, 429) retry for as long as it
  * takes, like a text in the send outbox: after 2, 8, 20, 40 s, then every
  * 60 s. After PHOTO_INBOX_TRIES of them the bubble shows the failure
@@ -60,8 +66,8 @@
 #define PHOTO_INBOX_MAX_BYTES   (25u * 1024u * 1024u)
 #define PHOTO_INBOX_QUEUE       64     /* events tracked this boot */
 #define PHOTO_INBOX_TRIES        5     /* transient failures before the bubble says so */
-#define PHOTO_INBOX_SEEN_MAX  2048     /* seen-list entries kept */
-#define PHOTO_INBOX_NAME_MAX    40     /* "YYYYMMDD-HHMMSS-<16 hex>.jpg" + NUL */
+#define PHOTO_INBOX_SEEN_MAX  8192     /* seen-list entries kept (~24 B each) */
+#define PHOTO_INBOX_NAME_MAX    40     /* "<16 hex>.jpg", or the older "YYYYMMDD-HHMMSS-<16 hex>.jpg" + NUL */
 
 typedef struct {
     char    event_id[256];
@@ -86,12 +92,14 @@ typedef enum {
  * an event_id. */
 bool photo_inbox_parse(const cJSON *event, photo_event_t *out);
 
-/* The file name for an event (see the header): `ext` is "jpg" or "png". */
-void photo_inbox_filename(const char *event_id, int64_t ts_ms, const char *ext,
-                          char out[PHOTO_INBOX_NAME_MAX]);
+/* The file name of a photo whose bytes hash to `content` (see the header). */
+void photo_inbox_filename(uint64_t content, bool png, char out[PHOTO_INBOX_NAME_MAX]);
 
-/* 64-bit FNV-1a of the event_id (the seen list and the name use it). */
+/* 64-bit FNV-1a of the event_id (the seen list uses it). */
 uint64_t photo_inbox_hash(const char *event_id);
+
+/* 64-bit FNV-1a of a photo's bytes (its file name). */
+uint64_t photo_inbox_hash_bytes(const unsigned char *data, size_t len);
 
 /* A finished photo (saved or refused): who to tell. The UI redraws the
  * event's bubbles and rescans the library. */
@@ -114,9 +122,11 @@ void photo_inbox_tick(uint32_t now_ms);
 photo_status_t photo_inbox_status(const char *event_id, int64_t ts_ms, char *path, size_t n);
 
 /* Save `data` as the photo of (event_id, ts_ms): sniff, size check, temp
- * file, fsync, rename, mtime. Returns READY (path filled), REFUSED (not a
- * JPEG/PNG, too big, empty) or FAILED (the folder isn't writable). Used by
- * the download callback; public for the tests. */
+ * file, fsync, rename, mtime; or, when the same bytes are saved already,
+ * only the mtime. Notes the event in the seen list with its file. Returns
+ * READY (path filled), REFUSED (not a JPEG/PNG, too big, empty) or FAILED
+ * (the folder isn't writable). Used by the download callback; public for
+ * the tests. */
 photo_status_t photo_inbox_save(const char *event_id, int64_t ts_ms,
                                 const unsigned char *data, size_t len,
                                 char *path, size_t n);
