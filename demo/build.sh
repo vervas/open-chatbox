@@ -51,7 +51,11 @@ tar -C "$ROOT" --exclude='pi/build*' -cf - pi | tar -C "$WORK" -xf -
 # patches its own copy of LVGL (docs/development.md#the-lvgl-patch).
 rm -f "$WORK"/pi/lib/*/.git
 cp "$DEMO"/src/* "$WORK/pi/src/"
-git -C "$WORK" apply --whitespace=nowarn "$DEMO/firmware.patch"
+# The copy is plain files: GIT_CEILING_DIRECTORIES keeps git from taking a
+# repository around $WORK (DEMO_WORK or TMPDIR inside one) for the copy's;
+# it would then skip every file as outside it and report success.
+GIT_CEILING_DIRECTORIES=$(dirname "$WORK") \
+    git -C "$WORK" apply --whitespace=nowarn "$DEMO/firmware.patch"
 
 echo "== library: the real indexer over demo/music"
 STAGE=$WORK/pack
