@@ -23,24 +23,124 @@ message(STATUS "Chatbox profiling: ${CHATBOX_PROFILE}")
 # -------------------------------------------------------------------------
 # LVGL configuration
 # -------------------------------------------------------------------------
-# Apply local patches to LVGL (Menu key + Esc fix for keyboard drivers)
+# LVGL is built from a patched copy in the build directory, never from
+# lib/lvgl itself: lib/lvgl stays exactly the submodule's commit, and every
+# configure that finds LVGL or the patch changed makes the copy again from
+# it, then applies patches/lvgl-keyboard-drivers.patch (custom key codes
+# for the SDL and libinput keyboard drivers, docs/development.md). There is
+# no state to track: the copy is always pristine + this patch, or the
+# configure stops.
+#
+# The copy is LVGL's src/ and its CMake files (~20 MB), not just the two
+# drivers: they include their neighbours by relative path. A stamp (the
+# patch's hash and every LVGL source's path and time) says when to copy
+# again, and every LVGL source is a configure dependency, so a submodule
+# update or an edit there makes `cmake --build` reconfigure.
+#
+# One exception, for changing the patch: when lib/lvgl's uncommitted
+# changes are exactly the patch (git diff == the file), they are built as
+# they are. That is also the state the old in-place hook left. Any other
+# local change there stops the configure.
+set(LVGL_SRC   "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl")
 set(LVGL_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-keyboard-drivers.patch")
-if(EXISTS "${LVGL_PATCH}")
-    execute_process(
-        COMMAND git apply --check "${LVGL_PATCH}"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl"
-        RESULT_VARIABLE PATCH_CHECK_RESULT
-        OUTPUT_QUIET ERROR_QUIET
-    )
-    if(PATCH_CHECK_RESULT EQUAL 0)
-        execute_process(
-            COMMAND git apply "${LVGL_PATCH}"
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl"
-        )
-        message(STATUS "Applied LVGL keyboard driver patches")
+set(LVGL_WORK  "${CMAKE_BINARY_DIR}/lvgl-patched")
+set(LVGL_STAMP "${LVGL_WORK}/.chatbox-stamp")
+
+# git apply on plain files: GIT_CEILING_DIRECTORIES keeps git from taking
+# the build directory's enclosing repository for the copy's (it would then
+# skip every file as outside it and report success with nothing applied).
+function(lvgl_git_apply out)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env
+            "GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}"
+            git apply ${ARGN}
+        WORKING_DIRECTORY "${LVGL_WORK}"
+        RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE log)
+    set(${out} ${rc} PARENT_SCOPE)
+    set(${out}_LOG "${log}" PARENT_SCOPE)
+endfunction()
+
+file(GLOB_RECURSE LVGL_SOURCES LIST_DIRECTORIES false
+    "${LVGL_SRC}/src/*" "${LVGL_SRC}/env_support/cmake/*")
+list(APPEND LVGL_SOURCES "${LVGL_SRC}/CMakeLists.txt" "${LVGL_SRC}/lvgl.h"
+    "${LVGL_SRC}/lv_version.h" "${LVGL_SRC}/lv_version.h.in" "${LVGL_SRC}/lvgl.pc.in")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LVGL_PATCH} ${LVGL_SOURCES})
+
+# Uncommitted changes in lib/lvgl (only where git works there; the Pi's
+# deployed copy has none, and deploy-to-pi.sh refuses a dirty lib/lvgl).
+# Only lib/lvgl's own repository: without a .git there, git would diff
+# whatever repository encloses it, hence the check and the ceiling.
+set(LVGL_AS_IS FALSE)
+set(LVGL_DIFF_RC 1)
+if(EXISTS "${LVGL_SRC}/.git")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env
+            "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_SOURCE_DIR}/lib"
+            git -C "${LVGL_SRC}" -c diff.noprefix=false -c diff.mnemonicPrefix=false
+            diff --no-color --no-ext-diff HEAD
+        RESULT_VARIABLE LVGL_DIFF_RC OUTPUT_VARIABLE LVGL_DIFF ERROR_QUIET)
+endif()
+if(LVGL_DIFF_RC EQUAL 0 AND NOT LVGL_DIFF STREQUAL "")
+    file(READ "${LVGL_PATCH}" LVGL_PATCH_TEXT)
+    if(LVGL_DIFF STREQUAL LVGL_PATCH_TEXT)
+        set(LVGL_AS_IS TRUE)
+        message(STATUS "LVGL keyboard patch: lib/lvgl's local changes are exactly the patch; building them as they are")
     else()
-        message(STATUS "LVGL patches already applied or not needed")
+        message(FATAL_ERROR
+            "LVGL keyboard patch: lib/lvgl has local changes that aren't the patch. "
+            "Changing the patch? Regenerate it: "
+            "`git -C pi/lib/lvgl diff > pi/patches/lvgl-keyboard-drivers.patch`. "
+            "Otherwise drop them: `git -C pi/lib/lvgl checkout -- .`")
     endif()
+endif()
+
+file(SHA256 "${LVGL_PATCH}" LVGL_STAMP_TEXT)
+string(APPEND LVGL_STAMP_TEXT " as-is=${LVGL_AS_IS}\n")
+foreach(f IN LISTS LVGL_SOURCES)
+    file(TIMESTAMP "${f}" t "%s" UTC)
+    string(APPEND LVGL_STAMP_TEXT "${f} ${t}\n")
+endforeach()
+string(SHA256 LVGL_STAMP_TEXT "${LVGL_STAMP_TEXT}")
+set(LVGL_STAMP_OLD "")
+if(EXISTS "${LVGL_STAMP}")
+    file(READ "${LVGL_STAMP}" LVGL_STAMP_OLD)
+endif()
+
+if(LVGL_STAMP_OLD STREQUAL LVGL_STAMP_TEXT)
+    message(STATUS "LVGL keyboard patch: patched copy up to date")
+else()
+    file(REMOVE_RECURSE "${LVGL_WORK}")
+    file(MAKE_DIRECTORY "${LVGL_WORK}/env_support")
+    file(COPY "${LVGL_SRC}/src" DESTINATION "${LVGL_WORK}")
+    file(COPY "${LVGL_SRC}/env_support/cmake" DESTINATION "${LVGL_WORK}/env_support")
+    file(COPY "${LVGL_SRC}/CMakeLists.txt" "${LVGL_SRC}/lvgl.h" "${LVGL_SRC}/lv_version.h"
+        "${LVGL_SRC}/lv_version.h.in" "${LVGL_SRC}/lvgl.pc.in" DESTINATION "${LVGL_WORK}")
+    # file(COPY) keeps the sources' times. A file an earlier patch changed
+    # and this one doesn't would come back with its old checkout time,
+    # older than the object built from the patched version, and never be
+    # recompiled. Everything copied is new: LVGL rebuilds whole (only when
+    # the patch or LVGL changed).
+    file(GLOB_RECURSE LVGL_COPIED LIST_DIRECTORIES false "${LVGL_WORK}/*")
+    file(TOUCH_NOCREATE ${LVGL_COPIED})
+    if(NOT LVGL_AS_IS)
+        lvgl_git_apply(LVGL_APPLY "${LVGL_PATCH}")
+        if(NOT LVGL_APPLY EQUAL 0)
+            lvgl_git_apply(LVGL_APPLIED --check --reverse "${LVGL_PATCH}")
+            file(REMOVE_RECURSE "${LVGL_WORK}")
+            if(LVGL_APPLIED EQUAL 0)
+                message(FATAL_ERROR
+                    "LVGL keyboard patch: lib/lvgl already has it applied in place "
+                    "(the old configure hook did that). Reset it: "
+                    "`git -C pi/lib/lvgl checkout -- .` (on the Pi: deploy again "
+                    "from a clean tree).")
+            endif()
+            message(FATAL_ERROR
+                "LVGL keyboard patch: it doesn't apply to lib/lvgl (${LVGL_APPLY_LOG}). "
+                "If lib/lvgl moved to another LVGL version, the patch needs "
+                "regenerating against it (docs/development.md); if lib/lvgl has "
+                "local changes, reset it: `git -C pi/lib/lvgl checkout -- .`")
+        endif()
+    endif()
+    file(WRITE "${LVGL_STAMP}" "${LVGL_STAMP_TEXT}")
+    message(STATUS "LVGL keyboard patch: made the patched copy in ${LVGL_WORK}")
 endif()
 
 # Place lv_conf.h in pi/conf/ — tell LVGL via LV_CONF_PATH
@@ -50,7 +150,7 @@ set(LV_LVGL_H_INCLUDE_SIMPLE ON CACHE BOOL "")
 set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "")
 set(LV_CONF_BUILD_DISABLE_DEMOS ON CACHE BOOL "")
 
-add_subdirectory(lib/lvgl)
+add_subdirectory("${LVGL_WORK}" lib/lvgl)
 add_subdirectory(lib/cJSON)
 
 # -------------------------------------------------------------------------
@@ -104,7 +204,7 @@ include_directories(${CURL_INCLUDE_DIRS})
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/conf
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/lvgl
+    ${LVGL_WORK}
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/cJSON
 )
 

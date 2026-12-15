@@ -41,6 +41,15 @@ echo "    Target:    ${PI_USER}@${PI_HOST}:${REMOTE_DIR}"
 echo "    Profiling: ${CHATBOX_PROFILE}"
 echo ""
 
+# The Pi patches its own copy of LVGL at configure time: it must get the
+# submodule exactly as committed (docs/development.md#the-lvgl-patch).
+if git -C "${REPO_ROOT}/pi/lib/lvgl" rev-parse --git-dir >/dev/null 2>&1 \
+   && ! git -C "${REPO_ROOT}/pi/lib/lvgl" diff --quiet HEAD; then
+    echo "ERROR: pi/lib/lvgl has local changes (an old in-place LVGL patch, or edits)."
+    echo "       Reset it first: git -C pi/lib/lvgl checkout -- ."
+    exit 1
+fi
+
 # ---------------------------------------------------------------------------
 # 1. Rsync the pi/ directory to the Pi
 # ---------------------------------------------------------------------------
