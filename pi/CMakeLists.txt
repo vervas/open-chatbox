@@ -24,11 +24,17 @@ message(STATUS "Chatbox profiling: ${CHATBOX_PROFILE}")
 # LVGL configuration
 # -------------------------------------------------------------------------
 # Apply local patches to LVGL (custom key codes for the keyboard drivers).
-# The patch is applied in place, so the tree is in one of three states:
+# The patch is applied in place, and a copy of what was applied is kept
+# beside the sources (.chatbox-keyboard.patch). So the tree is in one of
+# these states:
+#   - an older version applied (the copy differs from this patch and
+#     reverses cleanly): reverse the whole copy, then apply this patch. Done
+#     before anything else: git apply only looks at the hunks it is given,
+#     so checking this patch first would miss hunks the old version had and
+#     this one dropped or moved. If this patch then doesn't apply, the old
+#     one goes back on before the build stops, so tree and copy still agree;
 #   - this patch applied (it reverses cleanly): nothing to do;
-#   - pristine (it applies cleanly): apply it;
-#   - an older version applied: reverse that one (kept beside the sources as
-#     .chatbox-keyboard.patch when it was applied) and apply this one.
+#   - pristine (it applies cleanly): apply it.
 # Anything else stops the build: without the patch, keys silently do
 # nothing. The copy travels with the sources to the Pi (deploy rsyncs pi/),
 # so the Pi can swap versions too. A copied-over submodule .git pointer
@@ -53,31 +59,57 @@ if(EXISTS "${LVGL_PATCH}")
         set(${out}_LOG "${log}" PARENT_SCOPE)
     endfunction()
 
-    lvgl_git_apply(R_CHECK --check --reverse "${LVGL_PATCH}")
-    if(R_CHECK EQUAL 0)
-        message(STATUS "LVGL keyboard patch: up to date")
-    else()
-        lvgl_git_apply(F_CHECK --check "${LVGL_PATCH}")
-        if(NOT F_CHECK EQUAL 0 AND EXISTS "${LVGL_PATCH_APPLIED}")
-            lvgl_git_apply(OLD_R --reverse "${LVGL_PATCH_APPLIED}")
-            if(OLD_R EQUAL 0)
-                message(STATUS "LVGL keyboard patch: reversed the older version")
-                lvgl_git_apply(F_CHECK --check "${LVGL_PATCH}")
+    # An older version applied?
+    set(LVGL_SWAP FALSE)
+    if(EXISTS "${LVGL_PATCH_APPLIED}")
+        file(SHA256 "${LVGL_PATCH}" LVGL_PATCH_SUM)
+        file(SHA256 "${LVGL_PATCH_APPLIED}" LVGL_APPLIED_SUM)
+        if(NOT LVGL_PATCH_SUM STREQUAL LVGL_APPLIED_SUM)
+            lvgl_git_apply(OLD_R_CHECK --check --reverse "${LVGL_PATCH_APPLIED}")
+            if(OLD_R_CHECK EQUAL 0)
+                set(LVGL_SWAP TRUE)
             endif()
         endif()
-        if(NOT F_CHECK EQUAL 0)
+    endif()
+
+    if(LVGL_SWAP)
+        lvgl_git_apply(OLD_R --reverse "${LVGL_PATCH_APPLIED}")
+        if(NOT OLD_R EQUAL 0)
             message(FATAL_ERROR
-                "LVGL keyboard patch: can't check or swap the patch in lib/lvgl "
-                "(${F_CHECK_LOG}). On a git checkout: reset the patched files with "
-                "`git -C pi/lib/lvgl checkout -- src/drivers` and configure again. "
-                "On the Pi (a deployed copy, no git): do that on the machine you "
-                "deploy from, configure there once, and deploy again.")
+                "LVGL keyboard patch: reversing the older version failed: ${OLD_R_LOG}")
         endif()
         lvgl_git_apply(APPLY "${LVGL_PATCH}")
         if(NOT APPLY EQUAL 0)
-            message(FATAL_ERROR "LVGL keyboard patch: git apply failed: ${APPLY_LOG}")
+            # Put the old one back: the tree and the copy keep agreeing, and
+            # the next configure can try again once the patch is fixed.
+            lvgl_git_apply(OLD_BACK "${LVGL_PATCH_APPLIED}")
+            message(FATAL_ERROR
+                "LVGL keyboard patch: the new version doesn't apply to lib/lvgl "
+                "(${APPLY_LOG}). The older version is applied again; fix "
+                "pi/patches/lvgl-keyboard-drivers.patch (regenerate it from the "
+                "edited driver files) and configure again.")
         endif()
-        message(STATUS "LVGL keyboard patch: applied")
+        message(STATUS "LVGL keyboard patch: swapped the older version for this one")
+    else()
+        lvgl_git_apply(R_CHECK --check --reverse "${LVGL_PATCH}")
+        if(R_CHECK EQUAL 0)
+            message(STATUS "LVGL keyboard patch: up to date")
+        else()
+            lvgl_git_apply(F_CHECK --check "${LVGL_PATCH}")
+            if(NOT F_CHECK EQUAL 0)
+                message(FATAL_ERROR
+                    "LVGL keyboard patch: can't check or apply the patch in lib/lvgl "
+                    "(${F_CHECK_LOG}). On a git checkout: reset the patched files with "
+                    "`git -C pi/lib/lvgl checkout -- src/drivers` and configure again. "
+                    "On the Pi (a deployed copy, no git): do that on the machine you "
+                    "deploy from, configure there once, and deploy again.")
+            endif()
+            lvgl_git_apply(APPLY "${LVGL_PATCH}")
+            if(NOT APPLY EQUAL 0)
+                message(FATAL_ERROR "LVGL keyboard patch: git apply failed: ${APPLY_LOG}")
+            endif()
+            message(STATUS "LVGL keyboard patch: applied")
+        endif()
     endif()
     # Remember what is applied, for the next version to reverse
     configure_file("${LVGL_PATCH}" "${LVGL_PATCH_APPLIED}" COPYONLY)
